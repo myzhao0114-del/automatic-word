@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from . import spec as S
 from .extract import extract, fingerprint
 from .order import build_steps, items, new_roles
-from .office import UndoGroup, wait_ready, retry, is_busy, markup_view
+from .office import UndoGroup, frozen, wait_ready, retry, is_busy, set_markup
 
 AUTHOR = "AI排版"
 ALIGN = {"left": 0, "center": 1, "right": 2, "justify": 3, "distribute": 4}
@@ -104,12 +104,6 @@ def as_author(app, name):
                 app.UserName = old
             except Exception:
                 pass
-
-
-def markup_hidden(doc):
-    """改动期间不画格式修订和批注气泡（重绘让每次改动慢 5 倍），改完恢复，用户看到的是一组一组地出现。
-    插入、删除仍显示，这样段号、字符位置不会因为视图变化而错位。传 doc（不要传 app：活动窗口可能是别的文档）。"""
-    return markup_view(doc, fast=True)
 
 
 @contextmanager
@@ -721,6 +715,18 @@ def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=No
     return moved, unmoved
 
 
+@contextmanager
+def _steady_view(doc, keep_hidden):
+    """切到“所有标记”，并收起格式修订和批注气泡（一边改一边重画气泡会慢 5 倍，画面也乱）。
+    keep_hidden() 为真（后面还有步骤没做）就保持收起；全部做完或中途出错，都显示出来。"""
+    set_markup(doc, balloons=False)
+    try:
+        yield
+    finally:
+        if not keep_hidden():
+            set_markup(doc, balloons=True)
+
+
 def _scroll(doc, rng):
     try:
         doc.ActiveWindow.ScrollIntoView(rng, True)
@@ -750,11 +756,11 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
     ts = preset.get("table") or {}
     pname = preset.get("name", "")
     results = []
-    with as_author(app, author), tracking(doc, track):
-        try:
-            app.ScreenUpdating = True
-        except Exception:
-            pass
+    # 整个过程只切一次视图：开头收起格式修订和批注气泡，最后一步做完再一起显示。
+    # 分多次调用（一次一步）时，中间几次结束后保持收起，免得画面来回闪。
+    finished = False
+    with _steady_view(doc, lambda: finished and len(steps) not in {r["step"] for r in results}), \
+            as_author(app, author), tracking(doc, track):
         for k, st in enumerate(steps, 1):
             if steps_to_run and k not in steps_to_run:
                 continue
@@ -776,14 +782,16 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
             for attempt in range(3):  # Word 正忙拒绝调用时整步重做（格式设置可重复，批注会查重）
                 try:
                     res["paragraphs"] = 0
-                    with UndoGroup(app, f"AI排版 {name}"), markup_hidden(doc):  # 整步改完再一起显示修订
+                    with UndoGroup(app, f"AI排版 {name}"):
                         if st.get("western_punct"):
                             body = S.role_format(preset, "body") or {}
                             if body.get("font_en"):
-                                res["punct_fixed"] = fix_western_punct(doc, body["font_en"], log)
+                                with frozen(app):
+                                    res["punct_fixed"] = fix_western_punct(doc, body["font_en"], log)
                         if st.get("page") and preset.get("page"):
                             _scroll(doc, doc.Range(0, 0))
-                            res["notes"] = apply_page(doc, preset["page"], log, preset)
+                            with frozen(app):
+                                res["notes"] = apply_page(doc, preset["page"], log, preset)
                             if comments and res["notes"] and doc.Paragraphs.Count:
                                 add_comment(doc, doc.Paragraphs(1).Range,
                                             f"【{name}】{pname}：" + "；".join(res["notes"]) + "（页面设置不进修订，可 Ctrl+Z 撤销本步）", log)
@@ -800,9 +808,10 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                     continue
                                 tbl = doc.Tables(t["t"])
                                 _scroll(doc, tbl.Range)
-                                format_table(doc, tbl, t, ts, log, preset, mode, styles)
+                                with frozen(app):
+                                    format_table(doc, tbl, t, ts, log, preset, mode, styles)
+                                    moved, unmoved = move_captions(doc, paras, tables, ts, preset, log, mode, styles, app, only=t["t"])
                                 done.append(t["t"])
-                                moved, unmoved = move_captions(doc, paras, tables, ts, preset, log, mode, styles, app, only=t["t"])
                                 if moved:
                                     res["paras_changed"] = True
                                     res.setdefault("captions_moved", []).extend(moved)
@@ -817,11 +826,12 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                 fmt = S.role_format(preset, role)
                                 rng = doc.Range(ps[0]["start"], ps[-1]["end"])
                                 _scroll(doc, rng)
-                                apply_role(doc, rng, role, fmt, preset, log, mode, styles, app)
-                                for p in ps:
-                                    lead = lead_format(preset, fmt, p["text"])
-                                    if lead:
-                                        format_range(doc.Range(p["start"], p["start"] + lead[0]), lead[1], log)
+                                with frozen(app):
+                                    apply_role(doc, rng, role, fmt, preset, log, mode, styles, app)
+                                    for p in ps:
+                                        lead = lead_format(preset, fmt, p["text"])
+                                        if lead:
+                                            format_range(doc.Range(p["start"], p["start"] + lead[0]), lead[1], log)
                                 counts[role] = counts.get(role, 0) + len(ps)
                                 res["paragraphs"] += len(ps)
                                 anchor = anchor or ps[0]
@@ -855,6 +865,7 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                 on_step(res)
             if delay:
                 time.sleep(delay)
+        finished = True
         try:
             app.StatusBar = "AI排版完成"
         except Exception:

@@ -281,6 +281,44 @@ class UndoGroup:
         return False
 
 
+def set_markup(doc, balloons):
+    """切到“所有标记”视图并留在那里；balloons 决定格式修订和批注气泡显示还是收起。已经是这样就不动，免得闪。"""
+    try:
+        v = doc.ActiveWindow.View
+        want = [(v, "ShowRevisionsAndComments", True), (v, "RevisionsView", 0), (v, "ShowInsertionsAndDeletions", True),
+                (v, "ShowFormatChanges", balloons), (v, "ShowComments", balloons)]
+        try:
+            want.insert(2, (v.RevisionsFilter, "Markup", 2))
+        except Exception:
+            pass
+        todo = [x for x in want if getattr(x[0], x[1]) != x[2]]
+    except Exception:
+        return
+    if todo:
+        with frozen(doc.Application):  # 几项一起生效，只刷新一次
+            for o, name, val in todo:
+                try:
+                    setattr(o, name, val)
+                except Exception:
+                    pass
+
+
+@contextmanager
+def frozen(app):
+    """一项改动做完再刷新画面，不让半成品（边框先清后画、字体先变后改）一帧帧闪出来。"""
+    try:
+        app.ScreenUpdating = False
+    except Exception:
+        pass
+    try:
+        yield
+    finally:
+        try:
+            retry(setattr, app, "ScreenUpdating", True)
+        except Exception:
+            pass
+
+
 @contextmanager
 def markup_view(doc, fast=True):
     """固定成“所有标记”视图：被修订删除的文字仍算在段落和字符位置里，段号、位置才和识别时一致

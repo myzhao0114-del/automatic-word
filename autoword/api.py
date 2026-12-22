@@ -15,6 +15,7 @@ from .apply import annotate as _annotate, clear_comments, run_steps, verify_unch
 from .check import check as _check
 from .classify import classify, classify_tables
 from .extract import extract as _extract, extract_tables
+from .office import set_markup
 
 
 def _load(paras_file):
@@ -227,6 +228,8 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
         res["paras_file_updated"] = "挪表题后段号有变动，已更新识别文件"
     res["preset"] = pr.get("name")
     res["doc"] = d.Name
+    if len(build_steps(data["paras"], tables, pr, order)) not in {st["step"] for st in res["steps"]}:
+        res["view"] = "格式修订和批注先收起了，做完最后一步会一起显示；中途停下就调用 check，它会显示出来。"
     res["tip"] = "在 Word/WPS 的“审阅”里可逐条接受/拒绝修订；每一步也可 Ctrl+Z 整步撤销。文档未保存，确认后自己保存或调用 save。"
     return res
 
@@ -240,20 +243,23 @@ def check(paras_file, preset, app="auto"):
     bad += [f"表{t}" for t in verify_tables(d, tables)]
     if bad:
         return {"error": f"文档内容和识别时不一致（{bad[:10]}），请重新 extract"}
-    return _check(d, data["paras"], pr, tables=tables)
+    res = _check(d, data["paras"], pr, tables=tables)
+    set_markup(d, balloons=True)  # 分步排到一半就停的，这里把收起的修订和批注显示出来
+    return res
 
 
 def lint(paras_file, comment=False, app="auto"):
     """内容体检（只报告）；comment=True 时把问题作为批注标在对应段落。"""
     from .apply import Log, add_comment, tracking
     from .lint import lint as _lint
-    from .office import markup_view
+    from .office import frozen, markup_view
+    from contextlib import nullcontext
     data = _load(paras_file)
     a, kind, d = _doc_for(data, app=app)
     bad = verify_unchanged(d, data["paras"])
     if bad:
         return {"error": f"文档内容已变（段 {bad[:10]}），请重新 extract"}
-    with markup_view(d, fast=True):
+    with frozen(a) if comment else nullcontext(), markup_view(d, fast=comment):
         res = _lint(d, data["paras"], data.get("scheme"))
         if comment:
             by_i = {p["i"]: p for p in data["paras"]}
@@ -274,6 +280,7 @@ def lint(paras_file, comment=False, app="auto"):
 def save(paras_file=None, doc=None, save_as=None, app="auto"):
     data = _load(paras_file) if paras_file else None
     a, kind, d = _doc_for(data, doc=doc, app=app)
+    set_markup(d, balloons=True)
     if save_as:
         save_as = os.path.abspath(save_as)
         fmt = 16 if save_as.lower().endswith(".docx") else None  # wdFormatDocumentDefault
