@@ -155,14 +155,14 @@ roles:
     hanging_mm: 10
     space_after: 0
 
-steps:
-  - {name: 页面与行号, page: true}
-  - {name: 正文与摘要, roles: [body, body_lead, list_item, abstract_body, keywords]}
+steps:   # 要排哪些角色；默认按文档从上到下执行（见 autoword/order.py）
+  - {name: 题目、作者与单位, roles: [title, author, affiliation, correspondence]}
   - {name: 一级标题, roles: [heading1, chapter, abstract_heading, references_heading, acknowledgement_heading, appendix_heading, backmatter_heading]}
   - {name: 二级及以下标题, roles: [heading2, heading3, heading4]}
+  - {name: 正文与摘要, roles: [body, body_lead, list_item, abstract_body, keywords]}
   - {name: 表格（三线表）, table: true}
   - {name: 图题与表题, roles: [figure_caption, table_caption, note]}
   - {name: 参考文献条目, roles: [reference_item]}
-  - {name: 题目、作者与单位, roles: [title, author, affiliation, correspondence]}
   - {name: 西文标点字体, western_punct: true}   # 弯引号、破折号、±、希腊字母等若按宋体显示，换成西文字体（文字不变）
+  - {name: 页面与行号, page: true}
   - {name: 页码, page_number: true}

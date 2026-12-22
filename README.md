@@ -70,8 +70,8 @@ summary --paras paras.json [--all]       看识别结果
 set-roles --paras paras.json --set "{\"12\":\"heading2\",\"30-35\":\"reference_item\"}"
 set-tables --paras paras.json --set "{\"1\":\"skip\",\"2\":{\"header_rows\":2}}"   表格：跳过布局表 / 指定表头行数
 annotate / clear-annotations             把识别结果以批注标进文档给人核对 / 删掉这些批注
-plan  --paras paras.json --preset 预设
-apply --paras paras.json --preset 预设 [--steps 1 | 1,2 | all] [--mode style|direct] [--delay 秒]
+plan  --paras paras.json --preset 预设 [--order document|kind]   document=从题目往下（默认），kind=按类别
+apply --paras paras.json --preset 预设 [--steps 1 | 1,2 | all] [--mode style|direct] [--delay 秒] [--order document|kind]
 check --paras paras.json --preset 预设
 lint  --paras paras.json [--comment]     内容体检：图表编号与引用、文献引用、全角标点、单位空格等（只报告）
 save [--as 新路径]                       只在你要求时保存
@@ -84,6 +84,7 @@ save [--as 新路径]                       只在你要求时保存
 - **连接**：COM 晚绑定，Word 用 `Word.Application`，WPS 用 `KWPS.Application`（老版本是 `WPS.Application`），对象模型基本一致。WPS 不支持的属性会记进 `warnings` 并跳过。
 - **进程隔离**：能找到所有 Word 进程里的文档。你正开着别的文档时，要排的文件在独立的 Word 进程里打开，Word 万一崩溃不会连累没保存的稿子（开发中遇到过一次 Word 自身堆损坏崩溃，原因未查明）。文件如果已经在你的 Word 里开着，就在原处改，排版前请先保存。
 - **识别**：先用正则按编号体例预判（公文 一、/（一）/1./（1）；论文 第1章/1.1/1.1.1；图表题、参考文献区、附件、成文日期、版记等），给出把握度；再由 AI 结合上下文改正。清单段与标题的区分参考了 gbt9704-format 的规则。
+- **顺序**：默认从题目开始，按文档从上到下一节一节排，每节里标题、正文、图、表按出现先后处理，Word 画面跟着往下滚；最后统一标点、页面、行号和页码。同一种格式只在第一次出现时写进批注，后面写“格式同前”。逻辑在 `autoword/order.py`。
 - **改格式**：默认“样式模式”，为每个角色建一个样式（如“公文-一级标题”）并套用，再补设字体。这样修订干净（一段一条）、速度快，导航窗格和目录也能直接用。斜体、上下标、正文里的局部加粗都保留。
 - **表格**：数据表 / 布局表的判断依据是：位置在题目之前，或者无边框又没有表题，就当布局表跳过。表题在表上方还是下方会单独识别；放错一侧时自动挪到规范要求的一侧（修订里显示为一处插入、一处删除，可整步撤销），挪完自动更新识别文件里的段号。三线表的中间线画在“表头下一行各格的上边线”上，所以带纵横合并格的表头也能画对。表头可设跨页重复，表格居中、撑满版心，单元格垂直居中。
 - **速度**：Word 每次改格式都要重画修订气泡，很慢，所以每步执行期间先隐藏修订标记，做完再显示；格式已经合规的项不重复写；建样式时先在字体、段落格式的副本上改好再整体赋回，只重排两次（3.3 秒→0.07 秒）。Word 正忙拒绝调用时会自动等待、重试。

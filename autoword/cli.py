@@ -53,6 +53,8 @@ def main(argv=None):
         p = sub.add_parser(name)
         p.add_argument("--paras", required=True)
         p.add_argument("--preset", required=True, help="预设名（presets 列出）或 YAML 路径")
+        if name in ("plan", "apply"):
+            p.add_argument("--order", choices=["document", "kind"], help="document=从题目往下一节一节排（默认）；kind=按类别排")
         if name == "apply":
             p.add_argument("--steps", default="all", help="all 或 1,2,3")
             p.add_argument("--delay", type=float, default=0.8, help="每步之间停几秒，方便看")
@@ -104,9 +106,9 @@ def main(argv=None):
         elif a.cmd == "clear-annotations":
             r = api.clear_annotations(a.paras, app=a.app)
         elif a.cmd == "plan":
-            r = api.plan(a.paras, a.preset)
+            r = api.plan(a.paras, a.preset, a.order)
         elif a.cmd == "apply":
-            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode)
+            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode, a.order)
         elif a.cmd == "check":
             r = api.check(a.paras, a.preset, a.app)
         elif a.cmd == "lint":

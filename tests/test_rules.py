@@ -8,6 +8,7 @@ from autoword.apply import lead_end  # noqa: E402
 from autoword.classify import classify, detect_scheme  # noqa: E402
 from autoword.classify_en import caption_kind  # noqa: E402
 from autoword.lint import _expand  # noqa: E402
+from autoword.order import build_steps, items  # noqa: E402
 
 for t, want in {
     "Figure 1. Study area": "figure", "Fig. 2 Study area": "figure", "Fig. S3. Extra": "figure", "Table 1": "table",
@@ -50,4 +51,20 @@ for x in S.list_presets():
     assert d["roles"]["body"] and S.default_steps(d), x
 a = S.load_preset("apa7")
 assert a["page"]["line_numbers"] is False and a["roles"]["heading3"]["italic"] and a["table"]["style"] == "three_line"
+
+# 顺序：从题目往下，页面页码在最后；不漏段、不重复
+for p in ps:
+    p["start"], p["end"] = p["i"] * 10, p["i"] * 10 + 10
+pr = S.load_preset("sci_manuscript")
+tb = [{"t": 1, "role": "data", "start": 135}]
+st = build_steps(ps, tb, pr)
+names = [x["name"] for x in st]
+assert names == ["题目、作者与单位", "摘要与关键词", "“1 Introduction”", "“2. Methods”", "“Results and Discussion”", "文末声明、致谢",
+                 "参考文献", "文末声明", "全文西文标点字体", "最后统一页面、行号、页码"], names
+flat = [p["i"] for x in st for p in x["ps"]]
+kinds = [p["i"] for x in build_steps(ps, tb, pr, "kind") for p in x["ps"]]
+assert flat == sorted(flat) and len(set(flat)) == len(flat) and sorted(kinds) == flat
+assert [x["name"] for x in st if x["ts"]] == ["“2. Methods”"]
+its = items(st[3])
+assert its[0][1] == "heading1" and [a[0] for a in its].count("table") == 1
 print("ok")

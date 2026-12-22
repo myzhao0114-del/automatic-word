@@ -39,11 +39,18 @@ def check(doc, paras, preset, limit=200, tables=None):
         bad = []
         lead_keys = set((fmt.get("lead") or {}).keys()) | ({"font_cn", "font_en", "bold"} if fmt.get("lead_from_heading") else set())
         if lead_keys:  # 连排段开头小句另有格式，只查句子后面的部分
-            from .apply import lead_end
+            from .apply import lead_end, lead_format
             le = lead_end(p["text"], fmt)
             if le:
                 r = doc.Range(p["start"] + le, min(cut) if cut else p["end"])
                 f = r.Font
+                want = lead_format(preset, fmt, p["text"])
+                if want:
+                    hf = doc.Range(p["start"], p["start"] + le).Font
+                    if want[1].get("bold") is not None and {0: False, -1: True, 1: True}.get(hf.Bold) is not bool(want[1]["bold"]):
+                        bad.append(f"开头“{p['text'][:le].strip()}”加粗不对")
+                    if not p.get("math") and want[1].get("font_cn") and hf.NameFarEast not in _names(want[1]["font_cn"]):
+                        bad.append(f"开头“{p['text'][:le].strip()}”中文字体 {hf.NameFarEast or '混合'}≠{_names(want[1]['font_cn'])[0]}")
         math = bool(p.get("math"))  # 段内有公式（Cambria Math），字体名必然混合，不查
         if not math and fmt.get("font_cn") and f.NameFarEast not in _names(fmt["font_cn"]):
             bad.append(f"中文字体 {f.NameFarEast or '混合'}≠{_names(fmt['font_cn'])[0]}")

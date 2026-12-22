@@ -10,6 +10,7 @@ from collections import Counter
 
 from . import office
 from . import spec as S
+from .order import build_steps, new_roles
 from .apply import annotate as _annotate, clear_comments, run_steps, verify_unchanged, verify_tables, describe
 from .check import check as _check
 from .classify import classify, classify_tables
@@ -66,7 +67,7 @@ def spec_template():
             "table：style（three_line 三线表 / grid 全框线 / keep 不动）、top_pt、bottom_pt、header_line_pt、grid_pt、"
             "align（表格在版心的对齐）、width（window 撑满 / content 按内容 / keep）、vertical_align、repeat_header、"
             "caption_position（above/below）、move_caption（表题放错一侧时自动挪，默认 true）、cell（表内文字格式，键同角色）、header（表头行额外格式）。"
-            "steps：[{name, roles:[...]} 或 {name, page:true} 或 {name, page_number:true} 或 {name, table:true} 或 {name, western_punct:true}]，不写则用默认顺序。"
+            "steps：[{name, roles:[...]} 或 {name, page:true} 或 {name, page_number:true} 或 {name, table:true} 或 {name, western_punct:true}]，不写则用默认清单。steps 决定排哪些角色；执行时默认按文档从上到下一节一节排，预设里写 order: kind 才照这里的类别顺序排。"
             "规范里没写的项不要编，留空即不改。"
         ),
         "example_preset": os.path.join(S.PRESET_DIR, "thesis_undergrad.yaml"),
@@ -171,26 +172,34 @@ def clear_annotations(paras_file=None, doc=None, app="auto"):
     return {"deleted": clear_comments(d)}
 
 
-def plan(paras_file, preset):
+def plan(paras_file, preset, order=None):
+    """分步计划。order: document（默认，从题目往下一节一节排）/ kind（按预设写的类别排）。"""
     data = _load(paras_file)
     pr = S.load_preset(preset)
     cnt = Counter(p["role"] for p in data["paras"])
     steps = []
-    for k, st in enumerate(S.default_steps(pr), 1):
-        roles = {r: cnt[r] for r in st.get("roles", []) if cnt.get(r) and S.role_format(pr, r)}
-        steps.append({"step": k, "name": st["name"],
-                      "what": ("页面设置：" + json.dumps(pr.get("page", {}), ensure_ascii=False)) if st.get("page") else
-                              ("页码：" + json.dumps(pr.get("page_number", {}), ensure_ascii=False)) if st.get("page_number") else
-                              "弯引号、破折号、±、希腊字母等按中文字体显示的，换成西文字体（文字不变，不进修订）" if st.get("western_punct") else
-                              (f"表格：{sum(1 for t in data.get('tables') or [] if t['role'] == 'data')} 张数据表 → "
-                               + json.dumps(pr.get("table", {}), ensure_ascii=False)) if st.get("table") else
-                              "；".join(f"{r}×{c} → {describe(S.role_format(pr, r))}" for r, c in roles.items()) or "（本文档没有这类段落）"})
+    built = build_steps(data["paras"], data.get("tables"), pr, order)
+    fresh = new_roles(built)
+    for k, st in enumerate(built, 1):
+        c = Counter(p["role"] for p in st["ps"])
+        what = [f"{r}×{n} → " + (describe(S.role_format(pr, r)) if r in fresh[k - 1] else "同前") for r, n in c.items()]
+        nt = sum(1 for t in st["ts"] if t["role"] == "data")
+        if nt:
+            what.append(f"表格：{nt} 张数据表 → " + json.dumps(pr.get("table", {}), ensure_ascii=False))
+        if st.get("western_punct"):
+            what.append("弯引号、破折号、±、希腊字母等按中文字体显示的，换成西文字体（文字不变，不进修订）")
+        if st.get("page"):
+            what.append("页面设置：" + json.dumps(pr.get("page", {}), ensure_ascii=False))
+        if st.get("page_number"):
+            what.append("页码：" + json.dumps(pr.get("page_number", {}), ensure_ascii=False))
+        steps.append({"step": k, "name": st["name"], "what": "；".join(what) or "（本文档没有这类段落）"})
     untouched = {r: c for r, c in cnt.items() if not S.role_format(pr, r)}
     return {"preset": pr.get("name"), "steps": steps, "not_formatted_roles": untouched}
 
 
-def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style"):
+def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style", order=None):
     """steps: None/'all' 全部；'2' 或 '2,3' 或 [2,3] 指定步骤。
+    order: document=从题目往下一节一节排（默认）；kind=按预设写的类别排。步骤序号以同一 order 的 plan 为准。
     mode: style=每个角色建样式再套用（快、修订干净、目录导航可用）；direct=逐项直接设格式。"""
     data = _load(paras_file)
     pr = S.load_preset(preset)
@@ -213,7 +222,7 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
             _save(data, paras_file)
 
     res = run_steps(a, d, data["paras"], pr, sel, float(delay or 0), track, comments, mode=mode, tables=tables,
-                    on_step=on_step)
+                    on_step=on_step, order=order)
     if any(st.get("paras_changed") for st in res["steps"]):  # 挪了表题，段号变了，写回识别文件
         res["paras_file_updated"] = "挪表题后段号有变动，已更新识别文件"
     res["preset"] = pr.get("name")

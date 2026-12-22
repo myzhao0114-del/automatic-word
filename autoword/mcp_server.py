@@ -108,17 +108,17 @@ def word_clear_annotations(paras: str = "") -> str:
 
 
 @mcp.tool(annotations=READ)
-def word_plan(paras: str, preset: str) -> str:
-    """按预设列出分步计划（每步改哪些段、改成什么）。"""
-    return _run(api.plan, paras, preset)
+def word_plan(paras: str, preset: str, order: str = "document") -> str:
+    """列出分步计划（每步改哪些段、改成什么）。order=document（默认）从题目开始、按文档从上到下一节一节排；kind 按类别排。"""
+    return _run(api.plan, paras, preset, order or None)
 
 
 @mcp.tool(annotations=EDIT)
 def word_apply(paras: str, preset: str, steps: str = "all", delay: float = 0.8,
-               track: bool = True, comments: bool = True, mode: str = "style") -> str:
+               track: bool = True, comments: bool = True, mode: str = "style", order: str = "document") -> str:
     """在修订模式下分步排版。steps='all' 或 '1'、'2,3'；每步是一个撤销单元并附说明批注。
-    mode=style（默认，按角色建样式）或 direct。"""
-    return _run(api.apply, paras, preset, steps, delay, track, comments, "auto", mode)
+    默认从题目开始往下排；order 要和 word_plan 用的一致。mode=style（默认，按角色建样式）或 direct。"""
+    return _run(api.apply, paras, preset, steps, delay, track, comments, "auto", mode, order or None)
 
 
 @mcp.tool(annotations=READ)

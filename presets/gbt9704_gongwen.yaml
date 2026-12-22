@@ -152,13 +152,13 @@ roles:
     left_chars: 1
     right_chars: 1
 
-steps:
-  - {name: 页面设置（版心与行列）, page: true}
-  - {name: 正文与连排段, roles: [body, body_lead, list_item, recipient, attachment_note]}
+steps:   # 要排哪些角色；默认按文档从上到下执行（见 autoword/order.py）
+  - {name: 公文标题与发文字号, roles: [org_mark, title, subtitle, doc_number]}
   - {name: 一级标题（一、）, roles: [chapter, heading1]}
   - {name: 二级标题（（一））, roles: [heading2]}
   - {name: 三、四级标题（1. （1））, roles: [heading3, heading4]}
+  - {name: 正文与连排段, roles: [body, body_lead, list_item, recipient, attachment_note]}
   - {name: 表格, table: true}
-  - {name: 公文标题与发文字号, roles: [org_mark, title, subtitle, doc_number]}
   - {name: 落款与版记, roles: [signature, date, cc, figure_caption, table_caption]}
+  - {name: 页面设置（版心与行列）, page: true}
   - {name: 页码, page_number: true}

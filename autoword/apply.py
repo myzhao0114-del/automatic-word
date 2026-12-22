@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 from . import spec as S
 from .extract import extract, fingerprint
+from .order import build_steps, items, new_roles
 from .office import UndoGroup, wait_ready, retry, is_busy, markup_view
 
 AUTHOR = "AI排版"
@@ -246,17 +247,13 @@ def lead_heading_fmt(preset, text):
     return None
 
 
-def group_ranges(paras, roles: set):
-    """把相邻同角色的段合并成一段区域，减少 COM 调用。返回 [(role, start, end, [i...])]。"""
-    out = []
-    for p in paras:
-        if p["role"] not in roles:
-            continue
-        if out and out[-1][0] == p["role"] and out[-1][2] == p["start"]:
-            out[-1] = (p["role"], out[-1][1], p["end"], out[-1][3] + [p["i"]])
-        else:
-            out.append((p["role"], p["start"], p["end"], [p["i"]]))
-    return out
+def lead_format(preset, fmt, text):
+    """开头小句（“一、××。”“Table 1.”）的 (长度, 格式)；没有就返回 None。"""
+    if not (fmt.get("lead") or fmt.get("lead_from_heading")):
+        return None
+    le = lead_end(text, fmt)
+    lf = fmt.get("lead") or lead_heading_fmt(preset, text)
+    return (le, lf) if le and lf else None
 
 
 def verify_unchanged(doc, paras):
@@ -659,7 +656,7 @@ def verify_tables(doc, tables):
     return bad
 
 
-def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=None):
+def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=None, only=None):
     """把位置不对的表题挪到规范要求的一侧，并同步段号（paras、tables 原地更新）。返回 (挪了的, 没挪的)。"""
     want = ts.get("caption_position")
     if not want or not ts.get("move_caption", True):
@@ -667,6 +664,8 @@ def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=No
     moved, unmoved = [], []
     fmt = S.role_format(preset, "table_caption") or {}
     for t in tables:
+        if only is not None and t["t"] != only:
+            continue
         if t.get("role") != "data" or not t.get("caption_i") or t.get("caption_pos") == want:
             continue
         if any(p["i"] in (t["caption_i"] - 1, t["caption_i"] + 1) and p["role"] == "table_caption" for p in paras):
@@ -704,7 +703,11 @@ def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=No
         paras.sort(key=lambda p: p["i"])
         t["caption_i"], t["caption_pos"] = k, want
         if fmt:
+            start = new.Start
             apply_role(doc, new, "table_caption", fmt, preset, log, mode, styles, app)
+            lead = lead_format(preset, fmt, old["text"])
+            if lead:
+                format_range(doc.Range(start, start + lead[0]), lead[1], log)
         moved.append(t["t"])
     if moved:  # 按新段号刷新位置，并核对挪动后段号对得上
         fresh = {q["i"]: q for q in extract(doc, light=True)}
@@ -718,16 +721,35 @@ def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=No
     return moved, unmoved
 
 
+def _scroll(doc, rng):
+    try:
+        doc.ActiveWindow.ScrollIntoView(rng, True)
+    except Exception:
+        pass
+
+
+def _table_note(ts, res, preset):
+    done, moved, unmoved = res["tables"], res.get("captions_moved", []), res.get("captions_not_moved", [])
+    desc = {"three_line": "三线表", "grid": "网格表", "keep": "边框不动"}.get(ts.get("style", "keep"))
+    return (f"{len(done)} 张表改为{desc}，表内文字：{describe(ts.get('cell') or {})}"
+            + (f"；跳过 {len(res['tables_skipped'])} 张（封面信息栏等）" if res.get("tables_skipped") else "")
+            + (f"；{len(moved)} 个表题挪到表{'上' if ts.get('caption_position', 'above') == 'above' else '下'}方（修订里是一处插入、一处删除）" if moved else "")
+            + ("；" + "；".join(f"表{x['t']} 表题没挪：{x['why']}" for x in unmoved) if unmoved else "")
+            + "。表格边框、宽度的改动不进修订，可 Ctrl+Z 撤销本步")
+
+
 def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
-              comments=True, author=None, on_step=None, mode="style", tables=None):
-    """执行分步排版。steps_to_run: None=全部，或步骤序号列表（从 1 起）。"""
+              comments=True, author=None, on_step=None, mode="style", tables=None, order=None):
+    """执行分步排版。steps_to_run: None=全部，或步骤序号列表（从 1 起）。order 见 order.py。"""
     wait_ready(app)
     log = Log(app)
     styles = {}
-    steps = S.default_steps(preset)
+    tables = tables or []
+    steps = build_steps(paras, tables, preset, order)
+    fresh_roles = new_roles(steps)
+    ts = preset.get("table") or {}
     pname = preset.get("name", "")
     results = []
-    by_i = {p["i"]: p for p in paras}
     with as_author(app, author), tracking(doc, track):
         try:
             app.ScreenUpdating = True
@@ -749,88 +771,77 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                 q = fresh.get(p["i"])
                 if q:
                     p["start"], p["end"] = q["start"], q["end"]
+            if st["ts"]:
+                verify_tables(doc, tables)
             for attempt in range(3):  # Word 正忙拒绝调用时整步重做（格式设置可重复，批注会查重）
                 try:
                     res["paragraphs"] = 0
                     with UndoGroup(app, f"AI排版 {name}"), markup_hidden(doc):  # 整步改完再一起显示修订
+                        if st.get("western_punct"):
+                            body = S.role_format(preset, "body") or {}
+                            if body.get("font_en"):
+                                res["punct_fixed"] = fix_western_punct(doc, body["font_en"], log)
                         if st.get("page") and preset.get("page"):
+                            _scroll(doc, doc.Range(0, 0))
                             res["notes"] = apply_page(doc, preset["page"], log, preset)
                             if comments and res["notes"] and doc.Paragraphs.Count:
                                 add_comment(doc, doc.Paragraphs(1).Range,
                                             f"【{name}】{pname}：" + "；".join(res["notes"]) + "（页面设置不进修订，可 Ctrl+Z 撤销本步）", log)
                         if st.get("page_number") and preset.get("page_number"):
-                            with markup_hidden(doc):
-                                res["footers"] = apply_page_number(doc, preset["page_number"], log)
-                        if st.get("western_punct"):
-                            body = S.role_format(preset, "body") or {}
-                            if body.get("font_en"):
-                                res["punct_fixed"] = fix_western_punct(doc, body["font_en"], log)
-                        if st.get("table") and preset.get("table") and tables:
-                            ts = preset["table"]
-                            done, skipped = [], []
-                            if tables:
-                                verify_tables(doc, tables)
-                            for t in tables:
+                            res["footers"] = apply_page_number(doc, preset["page_number"], log)
+                        anchor, counts = None, {}
+                        done = []
+                        for it in items(st):  # 从上到下
+                            if it[0] == "table":
+                                t = it[1]
                                 if t.get("role") != "data":
-                                    skipped.append(t["t"])
+                                    if t["t"] not in res.setdefault("tables_skipped", []):
+                                        res["tables_skipped"].append(t["t"])
                                     continue
                                 tbl = doc.Tables(t["t"])
-                                try:
-                                    doc.ActiveWindow.ScrollIntoView(tbl.Range, True)
-                                except Exception:
-                                    pass
+                                _scroll(doc, tbl.Range)
                                 format_table(doc, tbl, t, ts, log, preset, mode, styles)
                                 done.append(t["t"])
-                            res["tables"], res["tables_skipped"] = done, skipped
-                            moved, unmoved = move_captions(doc, paras, tables, ts, preset, log, mode, styles, app)
-                            if moved or unmoved:
-                                by_i.clear()
-                                by_i.update({p["i"]: p for p in paras})
-                                res["captions_moved"], res["captions_not_moved"] = moved, unmoved
-                                res["paras_changed"] = bool(moved)
-                            if comments and done:
-                                first = doc.Tables(done[0]).Range.Cells(1).Range
-                                first.MoveEnd(1, -1)
-                                desc = {"three_line": "三线表", "grid": "网格表", "keep": "边框不动"}.get(ts.get("style", "keep"))
-                                cf = ts.get("cell") or {}
-                                add_comment(doc, first,
-                                            f"【{name}】{pname}。{len(done)} 张表改为{desc}，表内文字：{describe(cf)}"
-                                            + (f"；跳过 {len(skipped)} 张（封面信息栏等）" if skipped else "")
-                                            + (f"；{len(moved)} 个表题挪到表{'上' if ts.get('caption_position', 'above') == 'above' else '下'}方（修订里是一处插入、一处删除）" if moved else "")
-                                            + ("；" + "；".join(f"表{x['t']} 表题没挪：{x['why']}" for x in unmoved) if unmoved else "")
-                                            + "。表格边框、宽度的改动不进修订，可 Ctrl+Z 撤销本步。", log)
-                        roles = [r for r in st.get("roles", []) if S.role_format(preset, r)]
-                        groups = group_ranges(paras, set(roles))
-                        first_rng = None
-                        for role, s, e, idx in groups:
-                            fmt = S.role_format(preset, role)
-                            rng = doc.Range(s, e)
-                            if first_rng is None:
-                                first_rng = doc.Range(s, e)
-                            try:
-                                doc.ActiveWindow.ScrollIntoView(rng, True)
-                            except Exception:
-                                pass
-                            with markup_hidden(doc):
+                                moved, unmoved = move_captions(doc, paras, tables, ts, preset, log, mode, styles, app, only=t["t"])
+                                if moved:
+                                    res["paras_changed"] = True
+                                    res.setdefault("captions_moved", []).extend(moved)
+                                if unmoved:
+                                    res["captions_not_moved"] = [x for x in res.get("captions_not_moved", []) if x["t"] != t["t"]] + unmoved
+                                anchor = anchor or t
+                            else:
+                                role = it[1]
+                                ps = [p for p in it[2] if p["role"] == role]  # 刚挪走的表题已记为删除，跳过
+                                if not ps:
+                                    continue
+                                fmt = S.role_format(preset, role)
+                                rng = doc.Range(ps[0]["start"], ps[-1]["end"])
+                                _scroll(doc, rng)
                                 apply_role(doc, rng, role, fmt, preset, log, mode, styles, app)
-                                if fmt.get("lead") or fmt.get("lead_from_heading"):
-                                    for i in idx:
-                                        p = by_i[i]
-                                        le = lead_end(p["text"], fmt)
-                                        lf = fmt.get("lead") or lead_heading_fmt(preset, p["text"])
-                                        if le and lf:
-                                            format_range(doc.Range(p["start"], p["start"] + le), lf, log)
-                            res["paragraphs"] += len(idx)
+                                for p in ps:
+                                    lead = lead_format(preset, fmt, p["text"])
+                                    if lead:
+                                        format_range(doc.Range(p["start"], p["start"] + lead[0]), lead[1], log)
+                                counts[role] = counts.get(role, 0) + len(ps)
+                                res["paragraphs"] += len(ps)
+                                anchor = anchor or ps[0]
                             if delay:
                                 time.sleep(min(delay, 0.3))
-                        if comments and first_rng is not None:
-                            counts = {}
-                            for role, _, _, idx in groups:
-                                counts[role] = counts.get(role, 0) + len(idx)
-                            desc = "；".join(f"{S.ROLES[r].split('（')[0]} {c} 段：{describe(S.role_format(preset, r))}"
-                                            for r, c in counts.items())
-                            add_comment(doc, doc.Range(first_rng.Start, by_i[groups[0][3][0]]["end"] - 1),
-                                        f"【{name}】{pname}。{desc}", log)
+                        res["tables"] = done
+                        if comments and anchor is not None:
+                            desc = [f"{S.ROLES[r].split('（')[0]} {c} 段：{describe(S.role_format(preset, r))}"
+                                    for r, c in counts.items() if r in fresh_roles[k - 1]]
+                            same = [f"{S.ROLES[r].split('（')[0]} {c} 段" for r, c in counts.items() if r not in fresh_roles[k - 1]]
+                            if same:
+                                desc.append("格式同前：" + "、".join(same))
+                            if done:
+                                desc.append(_table_note(ts, res, preset))
+                            if "t" in anchor:
+                                at = doc.Tables(anchor["t"]).Range.Cells(1).Range
+                                at.MoveEnd(1, -1)
+                            else:
+                                at = doc.Range(anchor["start"], anchor["end"] - 1)
+                            add_comment(doc, at, f"【{name}】{pname}。" + "；".join(desc), log)
                     break
                 except Exception as e:
                     if not is_busy(e) or attempt == 2:
