@@ -1,0 +1,41 @@
+name: APA 第 7 版（学生论文 / 社科英文稿）
+description: >-
+  APA Style 7：四边 1 英寸，Times New Roman 12 磅，全文（含参考文献）双倍行距、段间不加空，正文左对齐、首行缩进 0.5 英寸；
+  一级标题居中加粗，二级左对齐加粗，三级左对齐加粗斜体；参考文献悬挂缩进 0.5 英寸；页码在页眉右上角。
+source: >-
+  APA Style 官方 Student Paper Setup Guide 与 Student Paper Checklist（apastyle.apa.org）。
+  表号与表题分两行、四五级标题与正文连排等涉及改写文字的要求，工具不自动处理。
+
+extends: sci_manuscript
+style_prefix: APA
+
+page:
+  paper: LETTER
+  line_numbers: false
+
+page_number:
+  location: header
+  position: right
+  size: 12
+
+table:
+  top_pt: 0.5
+  bottom_pt: 0.5
+  cell: {size: 12, space_before: 0, space_after: 0}
+  header: {bold: false}
+
+roles:
+  body: {align: left, first_line_mm: 12.7, space_after: 0}
+  abstract_body: {first_line_mm: 0}
+  keywords: {first_line_mm: 12.7, lead: {bold: false, italic: true}}
+  title: {size: 12, align: center, line_spacing: 2.0, first_line_mm: 0, space_after: 0}
+  author: {align: center, line_spacing: 2.0, first_line_mm: 0}
+  affiliation: {size: 12}
+  correspondence: {space_after: 0}
+  heading1: {size: 12, align: center, line_spacing: 2.0, space_before: 0, space_after: 0}
+  heading2: {align: left, italic: false}
+  heading3: {bold: true, italic: true}
+  figure_caption: {size: 12, first_line_mm: 0, line_spacing: 2.0, space_before: 0, space_after: 0}
+  table_caption: {space_before: 0, space_after: 0}
+  note: {size: 12, first_line_mm: 0, line_spacing: 2.0, space_after: 0}
+  reference_item: {hanging_mm: 12.7}

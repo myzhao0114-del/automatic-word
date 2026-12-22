@@ -1,0 +1,172 @@
+name: 本科毕业论文（通用）
+description: >-
+  多数高校本科论文的共同做法：A4，上下25 左30 右25 mm；正文宋体小四、1.5倍行距、首行缩进2字；
+  章标题黑体三号居中，节标题黑体四号，条标题黑体小四；图表题宋体五号居中；表格为三线表、表内宋体五号居中；参考文献宋体五号。
+  具体学校的规范不同，先用 spec-template 把学校规范转成自己的预设，再以本文件为底稿修改。
+source: >-
+  综合常见高校规范；结构参考 yuhao-lab/thesis-format-toolkit（MIT）的 rules.yaml。
+
+style_prefix: 论文   # 建的样式名前缀，如“论文-正文段落”
+
+page:
+  paper: A4
+  margin_top_mm: 25
+  margin_bottom_mm: 25
+  margin_left_mm: 30
+  margin_right_mm: 25
+  gutter_mm: 0
+  header_mm: 15
+  footer_mm: 17.5
+
+page_number:
+  format: "{PAGE}"
+  font_cn: 宋体
+  font_en: Times New Roman
+  size: 小五
+  position: center
+
+table:
+  style: three_line        # 三线表：顶线、底线 1.5 磅，表头下线 0.75 磅，无竖线
+  top_pt: 1.5
+  bottom_pt: 1.5
+  header_line_pt: 0.75
+  align: center            # 表格在版心内居中
+  width: window            # 宽度撑满版心（content=按内容，keep=不动）
+  vertical_align: center
+  repeat_header: true      # 跨页时表头重复
+  caption_position: above  # 表题在表上方
+  move_caption: true       # 表题放错一侧时，在修订模式下自动挪过去（一处插入 + 一处删除）
+  cell:
+    font_cn: 宋体
+    font_en: Times New Roman
+    size: 五号
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 1.0
+    space_before: 0
+    space_after: 0
+
+roles:
+  body:
+    font_cn: 宋体
+    font_en: Times New Roman
+    size: 小四              # 不写 bold/color：保留正文里原有的加粗强调
+    align: justify
+    first_line_chars: 2
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 1.5
+    space_before: 0
+    space_after: 0
+    outline_level: body
+  body_lead:
+    inherit: body
+    lead_from_heading: true
+  title:
+    font_cn: 黑体
+    font_en: Times New Roman
+    size: 二号
+    bold: false
+    color: auto
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    line_spacing: 1.5
+    space_before: 0
+    space_after: 1行
+    outline_level: body
+  abstract_heading:
+    font_cn: 黑体
+    font_en: Times New Roman
+    size: 三号
+    bold: false
+    color: auto
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    line_spacing: 1.5
+    space_before: 0.5行
+    space_after: 0.5行
+    outline_level: 1
+  abstract_body:
+    inherit: body
+  keywords:
+    inherit: body
+    first_line_chars: 0
+    lead: {font_cn: 黑体, bold: false}   # “关键词：”几个字用黑体
+  toc_heading:
+    inherit: abstract_heading
+  chapter:
+    inherit: abstract_heading
+    page_break_before: false
+    keep_with_next: true
+  heading1:
+    inherit: chapter
+  heading2:
+    font_cn: 黑体
+    font_en: Times New Roman
+    size: 四号
+    bold: false
+    color: auto
+    align: left
+    first_line_chars: 0
+    left_chars: 0
+    line_spacing: 1.5
+    space_before: 0.5行
+    space_after: 0
+    outline_level: 2
+    keep_with_next: true
+  heading3:
+    inherit: heading2
+    size: 小四
+    space_before: 0
+    outline_level: 3
+  heading4:
+    inherit: body
+    bold: true
+    outline_level: 4
+  figure_caption:
+    font_cn: 宋体
+    font_en: Times New Roman
+    size: 五号
+    bold: false
+    color: auto
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    line_spacing: 1.5
+    space_before: 0
+    space_after: 0
+    outline_level: body
+  table_caption:
+    inherit: figure_caption
+    keep_with_next: true
+  note:
+    inherit: figure_caption
+    align: left
+  references_heading:
+    inherit: chapter
+  reference_item:
+    inherit: body
+    size: 五号
+    align: left
+    first_line_chars: 0
+    line_spacing: 1.25
+  acknowledgement_heading:
+    inherit: chapter
+  appendix_heading:
+    inherit: chapter
+
+steps:
+  - {name: 页面设置, page: true}
+  - {name: 正文, roles: [body, body_lead, list_item, abstract_body, keywords]}
+  - {name: 章标题与摘要/目录/参考文献等标题, roles: [chapter, heading1, abstract_heading, toc_heading, references_heading, acknowledgement_heading, appendix_heading]}
+  - {name: 节标题（1.1）, roles: [heading2]}
+  - {name: 条标题（1.1.1）及以下, roles: [heading3, heading4]}
+  - {name: 表格（三线表）, table: true}
+  - {name: 图题与表题, roles: [figure_caption, table_caption, note]}
+  - {name: 参考文献条目, roles: [reference_item]}
+  - {name: 论文题目, roles: [title, subtitle]}
+  - {name: 页码, page_number: true}

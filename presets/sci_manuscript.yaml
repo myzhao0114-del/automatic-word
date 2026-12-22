@@ -1,0 +1,168 @@
+name: 英文 SCI 投稿稿（通用）
+description: >-
+  英文期刊初投稿的通用排法：A4，四边 25.4 mm；Times New Roman 12 磅、双倍行距、连续行号，便于审稿；
+  一级标题加粗、二级加粗斜体、三级斜体；题注编号加粗（Figure 1. / Table 1.），表题在上，三线表；参考文献悬挂缩进。
+  目标期刊的 Guide for Authors 有不同要求时以期刊为准：写一个 extends: sci_manuscript 的小预设，只写不同的几项。
+source: >-
+  Elsevier、Springer Nature 等没有统一的字体字号规定，多数接受任意清晰排版的初稿，部分期刊要求双倍行距；
+  Nature 要求正文带行号。本预设取这些要求的交集加通行做法，不是某一家的官方模板。
+
+style_prefix: SCI
+
+page:
+  paper: A4
+  margin_top_mm: 25.4
+  margin_bottom_mm: 25.4
+  margin_left_mm: 25.4
+  margin_right_mm: 25.4
+  header_mm: 12.7
+  footer_mm: 12.7
+  line_numbers: {restart: continuous, every: 1}
+
+page_number:
+  format: "{PAGE}"
+  font_en: Times New Roman
+  size: 10
+  position: center
+
+table:
+  style: three_line
+  top_pt: 1.0
+  bottom_pt: 1.0
+  header_line_pt: 0.5
+  align: center
+  width: window
+  vertical_align: center
+  repeat_header: true
+  caption_position: above
+  move_caption: true
+  cell:
+    font_en: Times New Roman
+    size: 10
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 1.0
+    space_before: 2
+    space_after: 2
+  header: {bold: true}
+
+roles:
+  body:
+    font_en: Times New Roman
+    # 不写 font_cn：Word 不允许把中文字体设成西文字体；中文输入法打的弯引号等由“西文标点字体”一步处理
+    size: 12                   # 不写 bold/italic：保留物种名斜体、变量斜体、上下标
+    color: auto
+    align: justify
+    first_line_mm: 0
+    left_mm: 0
+    right_chars: 0
+    line_spacing: 2.0
+    space_before: 0
+    space_after: 6
+    outline_level: body
+    widow_control: true
+  body_lead:
+    inherit: body
+    lead: {bold: true}         # “Funding: …”这类连排小标题
+  list_item:
+    inherit: body
+    left_mm: null              # 缩进、项目符号保持原样
+    first_line_mm: null
+  title:
+    inherit: body
+    size: 16
+    bold: true
+    align: left
+    line_spacing: 1.5
+    space_after: 12
+  author:
+    inherit: body
+    align: left
+    line_spacing: 1.5
+  affiliation:
+    inherit: author
+    size: 10.5
+    space_after: 0
+  correspondence:
+    inherit: affiliation
+    space_after: 6
+  heading1:
+    font_en: Times New Roman
+    size: 14
+    bold: true
+    italic: false
+    color: auto
+    align: left
+    first_line_mm: 0
+    left_mm: 0
+    line_spacing: 1.5
+    space_before: 12
+    space_after: 6
+    outline_level: 1
+    keep_with_next: true
+  heading2:
+    inherit: heading1
+    size: 12
+    italic: true
+    outline_level: 2
+  heading3:
+    inherit: heading2
+    bold: false
+    outline_level: 3
+  heading4:
+    inherit: heading3
+    outline_level: 4
+  abstract_heading: {inherit: heading1}
+  abstract_body:
+    inherit: body
+    lead_at: abstract
+    lead: {bold: true}
+  keywords:
+    inherit: body
+    align: left
+    lead: {bold: true}
+  references_heading: {inherit: heading1}
+  acknowledgement_heading: {inherit: heading1}
+  appendix_heading: {inherit: heading1}
+  backmatter_heading: {inherit: heading1}
+  figure_caption:
+    inherit: body
+    size: 10.5
+    bold: false
+    line_spacing: 1.5
+    space_before: 6
+    space_after: 12
+    lead_at: caption
+    lead: {bold: true}         # “Figure 1.”加粗，后面不加粗
+  table_caption:
+    inherit: figure_caption
+    space_before: 12
+    space_after: 6
+    keep_with_next: true
+  note:
+    inherit: body
+    size: 10
+    line_spacing: 1.0
+    space_after: 12
+  reference_item:
+    inherit: body
+    align: left
+    size: 12
+    left_mm: null
+    first_line_mm: null
+    hanging_mm: 10
+    space_after: 0
+
+steps:
+  - {name: 页面与行号, page: true}
+  - {name: 正文与摘要, roles: [body, body_lead, list_item, abstract_body, keywords]}
+  - {name: 一级标题, roles: [heading1, chapter, abstract_heading, references_heading, acknowledgement_heading, appendix_heading, backmatter_heading]}
+  - {name: 二级及以下标题, roles: [heading2, heading3, heading4]}
+  - {name: 表格（三线表）, table: true}
+  - {name: 图题与表题, roles: [figure_caption, table_caption, note]}
+  - {name: 参考文献条目, roles: [reference_item]}
+  - {name: 题目、作者与单位, roles: [title, author, affiliation, correspondence]}
+  - {name: 西文标点字体, western_punct: true}   # 弯引号、破折号、±、希腊字母等若按宋体显示，换成西文字体（文字不变）
+  - {name: 页码, page_number: true}

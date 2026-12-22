@@ -1,0 +1,164 @@
+name: 党政机关公文（GB/T 9704—2012）
+description: >-
+  A4，上37 下35 左28 右26 mm；每页22行，字符网格按每行28字设（三号字在156 mm版心里实测排27字）；正文仿宋_GB2312三号、固定行距28磅；
+  标题方正小标宋简体二号；一级黑体、二级楷体、三级仿宋加粗；页码宋体四号“— 1 —”单页居右双页居左。
+  数字与西文用 Times New Roman（机关常用做法，标准未强制）。
+source: >-
+  GB/T 9704—2012 第5、7章；参数核对参考 longaotiandedage/gongwen-format、
+  shuzhao1133/gbt9704-format（均 MIT）。页脚距离取常见机关模板值。
+
+style_prefix: 公文   # 建的样式名前缀，如“公文-正文段落”
+
+page:
+  paper: A4
+  margin_top_mm: 37
+  margin_bottom_mm: 35
+  margin_left_mm: 28
+  margin_right_mm: 26
+  footer_mm: 28
+  grid: {lines_per_page: 22, chars_per_line: 28}
+
+page_number:
+  format: "— {PAGE} —"
+  font_cn: 宋体
+  font_en: 宋体
+  size: 四号
+  position: outside      # 单页居右、双页居左
+  indent_chars: 1        # 右（左）空一字
+
+table:                     # 标准未规定表格格式，取机关附表的常见做法
+  style: grid              # 全框线 0.5 磅
+  grid_pt: 0.5
+  align: center
+  width: window
+  vertical_align: center
+  repeat_header: true
+  caption_position: above
+  move_caption: true
+  cell:
+    font_cn: [仿宋_GB2312, 仿宋]
+    font_en: Times New Roman
+    size: 小四
+    bold: false
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 1.0
+    space_before: 0
+    space_after: 0
+    snap_to_grid: false    # 不对齐文档网格，否则表内字距被撑开
+  header:
+    font_cn: 黑体
+
+roles:
+  body:
+    font_cn: [仿宋_GB2312, 仿宋]
+    font_en: Times New Roman
+    size: 三号
+    bold: false
+    color: auto
+    align: justify
+    first_line_chars: 2
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 28pt
+    space_before: 0
+    space_after: 0
+    outline_level: body
+  body_lead:
+    inherit: body
+    lead_from_heading: true   # “1.加强领导。要……”开头一句按对应标题级别的字体
+  list_item:
+    inherit: body
+  title:
+    font_cn: [方正小标宋简体, 方正小标宋_GBK, 华文中宋]
+    font_en: Times New Roman
+    size: 二号
+    bold: false
+    color: auto
+    align: center
+    first_line_chars: 0
+    left_chars: 0
+    right_chars: 0
+    line_spacing: 35pt
+    space_before: 0
+    space_after: 0
+    outline_level: body
+  org_mark:
+    inherit: title
+    size: 小初
+    color: red
+    line_spacing: 1.0
+  subtitle:
+    inherit: title
+    font_cn: [楷体_GB2312, 楷体]
+    size: 三号
+    line_spacing: 28pt
+  doc_number:
+    inherit: body
+    align: center
+    first_line_chars: 0
+  recipient:
+    inherit: body
+    align: left
+    first_line_chars: 0
+  heading1:
+    inherit: body
+    font_cn: 黑体
+    outline_level: 1
+  heading2:
+    inherit: body
+    font_cn: [楷体_GB2312, 楷体]
+    outline_level: 2
+  heading3:
+    inherit: body
+    bold: true
+    outline_level: 3
+  heading4:
+    inherit: body
+    outline_level: 4
+  chapter:
+    inherit: body
+    font_cn: 黑体
+    align: center
+    first_line_chars: 0
+    outline_level: 1
+  attachment_note:
+    inherit: body
+    first_line_chars: 0
+    left_chars: 2
+  signature:
+    inherit: body
+    align: right
+    first_line_chars: 0
+    right_chars: 4
+  date:
+    inherit: body
+    align: right
+    first_line_chars: 0
+    right_chars: 4
+  figure_caption:
+    inherit: body
+    align: center
+    first_line_chars: 0
+  table_caption:
+    inherit: figure_caption
+    keep_with_next: true
+  cc:
+    inherit: body
+    size: 四号
+    first_line_chars: 0
+    left_chars: 1
+    right_chars: 1
+
+steps:
+  - {name: 页面设置（版心与行列）, page: true}
+  - {name: 正文与连排段, roles: [body, body_lead, list_item, recipient, attachment_note]}
+  - {name: 一级标题（一、）, roles: [chapter, heading1]}
+  - {name: 二级标题（（一））, roles: [heading2]}
+  - {name: 三、四级标题（1. （1））, roles: [heading3, heading4]}
+  - {name: 表格, table: true}
+  - {name: 公文标题与发文字号, roles: [org_mark, title, subtitle, doc_number]}
+  - {name: 落款与版记, roles: [signature, date, cc, figure_caption, table_caption]}
+  - {name: 页码, page_number: true}
