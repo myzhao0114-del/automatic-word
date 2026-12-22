@@ -73,4 +73,15 @@ assert flat == sorted(flat) and len(set(flat)) == len(flat) and sorted(kinds) ==
 assert [x["name"] for x in st if x["ts"]] == ["“2. Methods”"]
 its = items(st[3])
 assert its[0][1] == "heading1" and [a[0] for a in its].count("table") == 1
+# 多鼠标：每个角色都有人管；正文两个轮流；文字小挪动时等着的鼠标不跟着动
+from autoword import cursors as CU
+assert all(r in CU.OWNER for r in S.ROLES if r not in S.NO_TOUCH and r not in ("cover", "blank", "skip")) , [r for r in S.ROLES if r not in CU.OWNER]
+c = CU.Cursors.__new__(CU.Cursors)
+c.at, sent = {}, []
+c._send = lambda **m: sent.append(m)
+c._go("标题", 1, [100, 100, 300, 30])
+c._go("标题", 1, [96, 104, 310, 30])
+assert "x" in sent[0] and "x" not in sent[1], sent
+c._go("标题", 1, [100, 400, 300, 30])
+assert "x" in sent[2] and 260 <= sent[2]["ms"] <= 900
 print("ok")

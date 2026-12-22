@@ -71,7 +71,7 @@ set-roles --paras paras.json --set "{\"12\":\"heading2\",\"30-35\":\"reference_i
 set-tables --paras paras.json --set "{\"1\":\"skip\",\"2\":{\"header_rows\":2}}"   表格：跳过布局表 / 指定表头行数
 annotate / clear-annotations             把识别结果以批注标进文档给人核对 / 删掉这些批注
 plan  --paras paras.json --preset 预设 [--order document|kind]   document=从题目往下（默认），kind=按类别
-apply --paras paras.json --preset 预设 [--steps 1 | 1,2 | all] [--mode style|direct] [--delay 秒] [--order document|kind]
+apply --paras paras.json --preset 预设 [--steps 1 | 1,2 | all] [--mode style|direct] [--delay 秒] [--order document|kind] [--cursors]
 check --paras paras.json --preset 预设
 lint  --paras paras.json [--comment]     内容体检：图表编号与引用、文献引用、全角标点、单位空格等（只报告）
 save [--as 新路径]                       只在你要求时保存
@@ -88,6 +88,7 @@ save [--as 新路径]                       只在你要求时保存
 - **改格式**：默认“样式模式”，为每个角色建一个样式（如“公文-一级标题”）并套用，再补设字体。这样修订干净（一段一条）、速度快，导航窗格和目录也能直接用。斜体、上下标、正文里的局部加粗都保留。
 - **表格**：数据表 / 布局表的判断依据是：位置在题目之前，或者无边框又没有表题，就当布局表跳过。表题在表上方还是下方会单独识别；放错一侧时自动挪到规范要求的一侧（修订里显示为一处插入、一处删除，可整步撤销），挪完自动更新识别文件里的段号。三线表的中间线画在“表头下一行各格的上边线”上，所以带纵横合并格的表头也能画对。表头可设跨页重复，表格居中、撑满版心，单元格垂直居中。
 - **图片**：独占一段的图片居中、去缩进、改单倍行距（固定行距会把图裁掉），和图题放在同一页，超出版心的等比缩小，不放大；独占一段的浮动图片先转成嵌入式。正文旁边文字绕排的图片不动，`check` 会列出来。预设里用 `figure` 改，可写 `width_mm` 统一图宽，写 `figure: false` 就不动图片。图片大小的改动 Word 不记修订，可整步撤销。
+- **多鼠标效果**（`--cursors`，默认关）：标题、正文、图片、表格等各有一个带名字的彩色鼠标，停在各自下一处要改的地方，轮到谁谁就点下去、框住正在改的内容。只是画在 Word 上面的一层画面，不进文档，点得穿；排版仍是一处一处按顺序改，每处约多花 0.8 秒。移动方式参考了 [perfect-cursors](https://github.com/steveruizok/perfect-cursors)、[swarm-rebuild](https://github.com/JoelBastoneLopez/swarm-rebuild)、[build-crew](https://github.com/MartinGeltl21/build-crew) 的思路。录屏要录屏幕或区域，只录 Word 窗口录不到。
 - **署名**：没开别的文档时，修订和批注的作者显示为 Automatic Word，排完恢复原来的用户名。Word 的用户名全机共用，所以还开着别的文档时不换，免得你同时在别处做的修订被记错名字。
 - **速度**：Word 每次改格式都要重画修订气泡，很慢，所以排版期间先收起气泡，全部做完再显示；每一项改完才刷新一次画面；格式已经合规的项不重复写；建样式时先在字体、段落格式的副本上改好再整体赋回，只重排两次（3.3 秒→0.07 秒）。Word 正忙拒绝调用时会自动等待、重试。
 - **安全**：`apply` 前用文字指纹核对段落，文档文字变了就拒绝执行；页面设置和页码不进修订，由撤销单元回退，批注里记有原值。

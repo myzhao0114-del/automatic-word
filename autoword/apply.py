@@ -9,6 +9,7 @@ import time
 from contextlib import contextmanager
 
 from . import figures as F
+from .cursors import Cursors
 from . import spec as S
 from .extract import extract, fingerprint
 from .order import build_steps, items, new_roles
@@ -809,8 +810,27 @@ def _table_note(ts, res, preset):
             + "。表格边框、宽度的改动不进修订，可 Ctrl+Z 撤销本步")
 
 
+def _cursors(doc, steps, only):
+    todo = []
+    for k, st in enumerate(steps, 1):
+        if not only or k in only:
+            todo += [("table", it[1]) if it[0] == "table" else (it[1], it[2][0]) for it in items(st)]
+            if st.get("page"):
+                todo.append(("page", None))
+    return Cursors(doc, todo)
+
+
+@contextmanager
+def closing_quietly(show):
+    try:
+        yield
+    finally:
+        if show:
+            show.close()
+
+
 def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
-              comments=True, author=None, on_step=None, mode="style", tables=None, order=None):
+              comments=True, author=None, on_step=None, mode="style", tables=None, order=None, cursors=False):
     """执行分步排版。steps_to_run: None=全部，或步骤序号列表（从 1 起）。order 见 order.py。"""
     wait_ready(app)
     log = Log(app)
@@ -825,8 +845,9 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
     # 整个过程只切一次视图：开头收起格式修订和批注气泡，最后一步做完再一起显示。
     # 分多次调用（一次一步）时，中间几次结束后保持收起，免得画面来回闪。
     finished = False
+    show = _cursors(doc, steps, steps_to_run) if cursors else None
     with _steady_view(doc, lambda: finished and len(steps) not in {r["step"] for r in results}), \
-            as_author(app, author, doc) as named, tracking(doc, track):
+            as_author(app, author, doc) as named, tracking(doc, track), closing_quietly(show):
         for k, st in enumerate(steps, 1):
             if steps_to_run and k not in steps_to_run:
                 continue
@@ -856,12 +877,16 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                     res["punct_fixed"] = fix_western_punct(doc, body["font_en"], log)
                         if st.get("page") and preset.get("page"):
                             _scroll(doc, doc.Range(0, 0))
+                            if show:
+                                show.work("page", None, 0, paras[0]["end"] - 1 if paras else 0, "页边距、行号、页码")
                             with frozen(app):
                                 res["notes"] = apply_page(doc, preset["page"], log, preset)
                                 # 版心定了，再看一遍题注是一行还是多行。要在加批注之前做：批注会占一个字符，位置就错了
                                 for p in paras:
                                     if p["role"] in ("figure_caption", "table_caption") and not p.get("deleted"):
                                         F.short_caption(doc, p, S.role_format(preset, p["role"]) or {})
+                            if show and paras:
+                                show.done("page", None, 0, paras[0]["end"] - 1)
                             if comments and res["notes"] and doc.Paragraphs.Count:
                                 add_comment(doc, doc.Paragraphs(1).Range,
                                             f"【{name}】{pname}：" + "；".join(res["notes"]) + "（页面设置不进修订，可 Ctrl+Z 撤销本步）", log)
@@ -878,10 +903,14 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                     continue
                                 tbl = doc.Tables(t["t"])
                                 _scroll(doc, tbl.Range)
+                                if show:
+                                    show.work("table", t, tbl.Range.Start, tbl.Range.End - 1, {"three_line": "三线表", "grid": "网格表"}.get(ts.get("style"), "表格"))
                                 with frozen(app):
                                     format_table(doc, tbl, t, ts, log, preset, mode, styles)
                                     moved, unmoved = move_captions(doc, paras, tables, ts, preset, log, mode, styles, app, only=t["t"])
                                 done.append(t["t"])
+                                if show:
+                                    show.done("table", t, tbl.Range.Start, tbl.Range.End - 1)
                                 if moved:
                                     res["paras_changed"] = True
                                     res.setdefault("captions_moved", []).extend(moved)
@@ -903,6 +932,8 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                         res["paras_changed"] = True
                                 rng = doc.Range(ps[0]["start"], ps[-1]["end"])
                                 _scroll(doc, rng)
+                                if show:
+                                    show.work(role, ps[0], rng.Start, rng.End - 1, describe(fmt))
                                 with frozen(app):
                                     apply_role(doc, rng, role, fmt, preset, log, mode, styles, app)
                                     for p in ps:
@@ -924,6 +955,8 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                                     fig.setdefault("resized", []).extend(F.resize(doc, p, figure, box))
                                             else:
                                                 F.unclip(doc, p)
+                                if show:
+                                    show.done(role, ps[0], ps[0]["start"], ps[-1]["end"] - 1)
                                 counts[role] = counts.get(role, 0) + len(ps)
                                 res["paragraphs"] += len(ps)
                                 anchor = anchor or ps[0]

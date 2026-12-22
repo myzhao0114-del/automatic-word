@@ -199,8 +199,9 @@ def plan(paras_file, preset, order=None):
     return {"preset": pr.get("name"), "steps": steps, "not_formatted_roles": untouched}
 
 
-def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style", order=None):
+def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style", order=None, cursors=False):
     """steps: None/'all' 全部；'2' 或 '2,3' 或 [2,3] 指定步骤。
+    cursors: 排版时显示多个彩色鼠标的效果（只是看的，不改文档；会慢一些）。
     order: document=从题目往下一节一节排（默认）；kind=按预设写的类别排。步骤序号以同一 order 的 plan 为准。
     mode: style=每个角色建样式再套用（快、修订干净、目录导航可用）；direct=逐项直接设格式。"""
     data = _load(paras_file)
@@ -224,7 +225,7 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
             _save(data, paras_file)
 
     res = run_steps(a, d, data["paras"], pr, sel, float(delay or 0), track, comments, mode=mode, tables=tables,
-                    on_step=on_step, order=order, author=AUTHOR)
+                    on_step=on_step, order=order, author=AUTHOR, cursors=cursors)
     if any(st.get("paras_changed") for st in res["steps"]):  # 挪了表题，段号变了，写回识别文件
         res["paras_file_updated"] = "挪了表题或转换了浮动图片，段号有变动，已更新识别文件"
     res["preset"] = pr.get("name")

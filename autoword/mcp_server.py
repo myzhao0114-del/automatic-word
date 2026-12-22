@@ -115,10 +115,11 @@ def word_plan(paras: str, preset: str, order: str = "document") -> str:
 
 @mcp.tool(annotations=EDIT)
 def word_apply(paras: str, preset: str, steps: str = "all", delay: float = 0.8,
-               track: bool = True, comments: bool = True, mode: str = "style", order: str = "document") -> str:
+               track: bool = True, comments: bool = True, mode: str = "style", order: str = "document", cursors: bool = False) -> str:
     """在修订模式下分步排版。steps='all' 或 '1'、'2,3'；每步是一个撤销单元并附说明批注。
-    默认从题目开始往下排；order 要和 word_plan 用的一致。mode=style（默认，按角色建样式）或 direct。"""
-    return _run(api.apply, paras, preset, steps, delay, track, comments, "auto", mode, order or None)
+    默认从题目开始往下排；order 要和 word_plan 用的一致。mode=style（默认，按角色建样式）或 direct。
+    cursors=true：显示多个彩色鼠标的效果，只在用户要求（如录视频）时开，会慢一些。"""
+    return _run(api.apply, paras, preset, steps, delay, track, comments, "auto", mode, order or None, cursors)
 
 
 @mcp.tool(annotations=READ)

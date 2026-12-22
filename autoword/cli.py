@@ -54,6 +54,8 @@ def main(argv=None):
         p.add_argument("--paras", required=True)
         p.add_argument("--preset", required=True, help="预设名（presets 列出）或 YAML 路径")
         if name in ("plan", "apply"):
+            if name == "apply":
+                p.add_argument("--cursors", action="store_true", help="显示多个彩色鼠标的效果（录视频用，会慢一些）")
             p.add_argument("--order", choices=["document", "kind"], help="document=从题目往下一节一节排（默认）；kind=按类别排")
         if name == "apply":
             p.add_argument("--steps", default="all", help="all 或 1,2,3")
@@ -108,7 +110,7 @@ def main(argv=None):
         elif a.cmd == "plan":
             r = api.plan(a.paras, a.preset, a.order)
         elif a.cmd == "apply":
-            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode, a.order)
+            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode, a.order, getattr(a, "cursors", False))
         elif a.cmd == "check":
             r = api.check(a.paras, a.preset, a.app)
         elif a.cmd == "lint":
