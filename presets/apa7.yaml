@@ -35,7 +35,8 @@ roles:
   heading1: {size: 12, align: center, line_spacing: 2.0, space_before: 0, space_after: 0}
   heading2: {align: left, italic: false}
   heading3: {bold: true, italic: true}
-  figure_caption: {size: 12, first_line_mm: 0, line_spacing: 2.0, space_before: 0, space_after: 0}
+  figure: {align: left, keep_with_next: false}   # APA：图左对齐，图号图题在图上方
+  figure_caption: {short_align: left, keep_with_next: true, size: 12, first_line_mm: 0, line_spacing: 2.0, space_before: 0, space_after: 0}
   table_caption: {space_before: 0, space_after: 0}
   note: {size: 12, first_line_mm: 0, line_spacing: 2.0, space_after: 0}
   reference_item: {hanging_mm: 12.7}

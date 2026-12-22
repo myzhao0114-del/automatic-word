@@ -55,7 +55,7 @@ def classify_sci(paras):
     in_high = want_kw = after_table = False
     label = None         # 上一段是单独一行的“Table 1”/“Figure 1”
     for p in paras:
-        t = p["text"].strip()
+        t = p["text"].strip().lstrip("/ ") if p.get("has_image") else p["text"].strip()  # 嵌入图片显示成“/”
         num = (p.get("list") or "").strip()
         role, conf, why = "body", "low", "默认正文"
         m = NUM.match(t)

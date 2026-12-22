@@ -11,7 +11,7 @@ from collections import Counter
 from . import office
 from . import spec as S
 from .order import build_steps, new_roles
-from .apply import annotate as _annotate, clear_comments, run_steps, verify_unchanged, verify_tables, describe
+from .apply import AUTHOR, annotate as _annotate, clear_comments, run_steps, verify_unchanged, verify_tables, describe
 from .check import check as _check
 from .classify import classify, classify_tables
 from .extract import extract as _extract, extract_tables
@@ -60,9 +60,10 @@ def spec_template():
             "align（left/center/right/justify/distribute）、first_line_chars、left_chars、right_chars、"
             "first_line_mm、left_mm、hanging_mm（悬挂缩进，毫米，英文稿用）、"
             "line_spacing（1.5 表示倍数，'28pt' 表示固定值，'at_least 20pt'）、space_before/space_after（'0.5行' 或磅值）、"
-            "outline_level（1–9 或 body）、keep_with_next、page_break_before、style（heading1 等内置样式）、"
+            "outline_level（1–9 或 body）、keep_with_next、page_break_before、style（heading1 等内置样式）、short_align（题注只有一行时的对齐）、"
             "inherit（继承另一角色再覆盖）、lead（连排段开头小句的格式）、lead_at（caption=题注编号“Figure 1.”）、lead_from_heading。"
             "顶层可写 extends: <预设名>，以它为底稿，只写不同的项（期刊、学校小改最省事）。"
+            "figure（图片段）默认居中、去缩进、单倍行距、与下段同页、超出版心等比缩小，只写要改的项，可写 width_mm 统一图宽；写 figure: false 就不动图片。"
             "page：paper、margin_*_mm、gutter_mm、header_mm、footer_mm、grid{lines_per_page,chars_per_line}、line_numbers{restart:continuous/page/section, every:1}（或 false）。"
             "page_number：format（如 '— {PAGE} —'）、font_cn、size、position（center/right/left/outside）、location（footer/header）。"
             "table：style（three_line 三线表 / grid 全框线 / keep 不动）、top_pt、bottom_pt、header_line_pt、grid_pt、"
@@ -164,7 +165,7 @@ def annotate(paras_file, app="auto"):
     bad = verify_unchanged(d, data["paras"])
     if bad:
         return {"error": f"文档内容已变（段 {bad[:10]}…），请重新 extract"}
-    return _annotate(a, d, data["paras"])
+    return _annotate(a, d, data["paras"], AUTHOR)
 
 
 def clear_annotations(paras_file=None, doc=None, app="auto"):
@@ -223,9 +224,9 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
             _save(data, paras_file)
 
     res = run_steps(a, d, data["paras"], pr, sel, float(delay or 0), track, comments, mode=mode, tables=tables,
-                    on_step=on_step, order=order)
+                    on_step=on_step, order=order, author=AUTHOR)
     if any(st.get("paras_changed") for st in res["steps"]):  # 挪了表题，段号变了，写回识别文件
-        res["paras_file_updated"] = "挪表题后段号有变动，已更新识别文件"
+        res["paras_file_updated"] = "挪了表题或转换了浮动图片，段号有变动，已更新识别文件"
     res["preset"] = pr.get("name")
     res["doc"] = d.Name
     if len(build_steps(data["paras"], tables, pr, order)) not in {st["step"] for st in res["steps"]}:
@@ -250,7 +251,7 @@ def check(paras_file, preset, app="auto"):
 
 def lint(paras_file, comment=False, app="auto"):
     """内容体检（只报告）；comment=True 时把问题作为批注标在对应段落。"""
-    from .apply import Log, add_comment, tracking
+    from .apply import Log, add_comment, as_author, tracking
     from .lint import lint as _lint
     from .office import frozen, markup_view
     from contextlib import nullcontext
@@ -268,7 +269,7 @@ def lint(paras_file, comment=False, app="auto"):
                 if x["i"]:
                     todo.setdefault(x["i"], []).append(f"{x['rule']}：{x['problem']}")
             log = Log(a)
-            with tracking(d, False):
+            with as_author(a, AUTHOR, d), tracking(d, False):
                 for i in sorted(todo, reverse=True):  # 从后往前加，前面的位置不受影响
                     p = by_i[i]
                     add_comment(d, d.Range(p["start"], p["end"] - 1), f"【检查 段{i}】" + "；".join(todo[i]), log)

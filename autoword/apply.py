@@ -1,16 +1,20 @@
 """按角色分步改格式：开修订、每步一个撤销单元、实时滚到正在改的位置。"""
 from __future__ import annotations
 
+import json
+import os
 import re
+import tempfile
 import time
 from contextlib import contextmanager
 
+from . import figures as F
 from . import spec as S
 from .extract import extract, fingerprint
 from .order import build_steps, items, new_roles
-from .office import UndoGroup, frozen, wait_ready, retry, is_busy, set_markup
+from .office import UndoGroup, frozen, wait_ready, retry, is_busy, set_markup, open_documents
 
-AUTHOR = "AI排版"
+AUTHOR = "Automatic Word"
 ALIGN = {"left": 0, "center": 1, "right": 2, "justify": 3, "distribute": 4}
 WD_COLOR_AUTO = -16777216
 NAMED_COLOR = {"auto": WD_COLOR_AUTO, "black": 0, "red": 255}
@@ -83,27 +87,66 @@ class Log:
             return False
 
 
-@contextmanager
-def as_author(app, name):
-    """修订和批注的作者名临时改成 name，结束后恢复。name 为空就不改。
-    注意：登录了 Office 账号的 Word 365 会用账号名，改 UserName 不生效。"""
-    if not name:
-        yield
-        return
-    old = None
+def _author_file():
+    return os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "AutomaticWord", "word_user.json")
+
+
+def _put_author(app, old):
+    for obj, k in ((app, "UserName"), (app, "UserInitials"), (app.Options, "UseLocalUserInfo")):
+        if k in old:
+            try:
+                retry(setattr, obj, k, old[k])
+            except Exception:
+                pass
+
+
+def restore_author(app):
+    """上次被强行结束、没来得及改回的 Word 用户名，在这里补改回去。"""
     try:
-        old = app.UserName
-        app.UserName = name
+        if app.UserName == AUTHOR:
+            with open(_author_file(), encoding="utf-8") as f:
+                _put_author(app, json.load(f))
+    except Exception:
+        pass
+
+
+def only_document(doc):
+    """除了正在排的文档，没有别的文档开着。"""
+    try:
+        return all(d.FullName == doc.FullName for _, _, d in open_documents())
+    except Exception:
+        return False
+
+
+@contextmanager
+def as_author(app, name, doc=None):
+    """修订和批注的作者名临时改成 name，结束后恢复；name 为空就不改。返回是否改成了。
+    Word 的用户名是全机共用的，改了会马上影响其他 Word 窗口。所以还开着别的文档时不改，
+    免得用户这时在自己稿子里做的修订被记到 name 名下。登录了 Office 账号的，要同时打开 UseLocalUserInfo 才生效。"""
+    restore_author(app)
+    if not name or (doc is not None and not only_document(doc)):
+        yield False
+        return
+    old, ok = {}, False
+    try:
+        old = {"UserName": app.UserName, "UserInitials": app.UserInitials}
+        try:
+            old["UseLocalUserInfo"] = bool(app.Options.UseLocalUserInfo)
+        except Exception:
+            pass  # WPS 或老版本没有这一项
+        os.makedirs(os.path.dirname(_author_file()), exist_ok=True)
+        with open(_author_file(), "w", encoding="utf-8") as f:
+            json.dump(old, f, ensure_ascii=False)
+        if "UseLocalUserInfo" in old:
+            app.Options.UseLocalUserInfo = True
+        app.UserName, app.UserInitials = name, "AW"
+        ok = True
     except Exception:
         pass
     try:
-        yield
+        yield ok
     finally:
-        if old is not None:
-            try:
-                app.UserName = old
-            except Exception:
-                pass
+        _put_author(app, old)
 
 
 @contextmanager
@@ -212,7 +255,7 @@ def format_range(rng, fmt: dict, log: Log, app=None):
             log.set(pf, attr, val)
 
 
-CAPTION_LABEL = re.compile(r"^\s*((extended data |supplementary )?(fig(ure)?s?|table|scheme|box)\.?|[图表])\s*[A-Z]?\d+([.\-－–]\d+)?[a-z]?\s*[.:|：]?", re.I)
+CAPTION_LABEL = re.compile(r"^[/\s]*((extended data |supplementary )?(fig(ure)?s?|table|scheme|box)\.?|[图表])\s*[A-Z]?\d+([.\-－–]\d+)?[a-z]?\s*[.:|：]?", re.I)
 
 
 def lead_end(text: str, fmt=None):
@@ -453,7 +496,7 @@ FONT_KEYS = ("font_cn", "font_en", "size", "bold", "italic", "color")
 
 
 def style_name(preset, role):
-    prefix = preset.get("style_prefix", "AI")
+    prefix = preset.get("style_prefix", "AW")
     short = S.ROLES[role].split("（")[0].split(" / ")[0].split("、")[0]
     return f"{prefix}-{short}"
 
@@ -727,6 +770,28 @@ def _steady_view(doc, keep_hidden):
             set_markup(doc, balloons=True)
 
 
+def _refresh(doc, paras, tables, changed=()):
+    """段落位置变了以后按段号重新取位置；changed 里的段文字指纹也变了，一并更新。"""
+    fresh = {q["i"]: q for q in extract(doc, light=True)}
+    for p in paras:
+        q = fresh.get(p["i"])
+        if q:
+            p["start"], p["end"] = q["start"], q["end"]
+            if p["i"] in changed:
+                p.update({k: q[k] for k in ("fp", "text", "len")})
+                p.pop("float_images", None)
+    verify_tables(doc, tables)
+
+
+def _figure_note(fig):
+    out = [f"{fig['inlined']} 张浮动图片转成嵌入式"] if fig.get("inlined") else []
+    if fig.get("resized"):
+        out.append(f"{len(fig['resized'])} 张图缩放（{'，'.join(fig['resized'][:4])}）")
+    if fig.get("left"):
+        out.append(f"{fig['left']} 张文字绕排的浮动图片没动，请手动确认")
+    return "图片：" + "；".join(out) + "。图片大小的改动不进修订，可 Ctrl+Z 撤销本步" if out else ""
+
+
 def _scroll(doc, rng):
     try:
         doc.ActiveWindow.ScrollIntoView(rng, True)
@@ -754,13 +819,14 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
     steps = build_steps(paras, tables, preset, order)
     fresh_roles = new_roles(steps)
     ts = preset.get("table") or {}
-    pname = preset.get("name", "")
+    pname = "Automatic Word · " + preset.get("name", "")
     results = []
+    box = None
     # 整个过程只切一次视图：开头收起格式修订和批注气泡，最后一步做完再一起显示。
     # 分多次调用（一次一步）时，中间几次结束后保持收起，免得画面来回闪。
     finished = False
     with _steady_view(doc, lambda: finished and len(steps) not in {r["step"] for r in results}), \
-            as_author(app, author), tracking(doc, track):
+            as_author(app, author, doc) as named, tracking(doc, track):
         for k, st in enumerate(steps, 1):
             if steps_to_run and k not in steps_to_run:
                 continue
@@ -768,7 +834,7 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
             res = {"step": k, "name": st["name"], "paragraphs": 0, "notes": []}
             t0 = time.time()
             try:
-                app.StatusBar = f"AI排版：{name}…"
+                app.StatusBar = f"Automatic Word：{name}…"
             except Exception:
                 pass
             # 批注、页脚改动可能让位置偏移，每步开始按段号刷新位置
@@ -782,7 +848,7 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
             for attempt in range(3):  # Word 正忙拒绝调用时整步重做（格式设置可重复，批注会查重）
                 try:
                     res["paragraphs"] = 0
-                    with UndoGroup(app, f"AI排版 {name}"):
+                    with UndoGroup(app, f"Automatic Word {name}"):
                         if st.get("western_punct"):
                             body = S.role_format(preset, "body") or {}
                             if body.get("font_en"):
@@ -792,6 +858,10 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                             _scroll(doc, doc.Range(0, 0))
                             with frozen(app):
                                 res["notes"] = apply_page(doc, preset["page"], log, preset)
+                                # 版心定了，再看一遍题注是一行还是多行。要在加批注之前做：批注会占一个字符，位置就错了
+                                for p in paras:
+                                    if p["role"] in ("figure_caption", "table_caption") and not p.get("deleted"):
+                                        F.short_caption(doc, p, S.role_format(preset, p["role"]) or {})
                             if comments and res["notes"] and doc.Paragraphs.Count:
                                 add_comment(doc, doc.Paragraphs(1).Range,
                                             f"【{name}】{pname}：" + "；".join(res["notes"]) + "（页面设置不进修订，可 Ctrl+Z 撤销本步）", log)
@@ -824,6 +894,13 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                 if not ps:
                                     continue
                                 fmt = S.role_format(preset, role)
+                                fig = res.setdefault("figures", {}) if any(p.get("has_image") or p.get("float_images") for p in ps) else {}
+                                if role == "figure":
+                                    hit = {p["i"]: n for p in ps if p.get("float_images") for n in [F.to_inline(doc, p, log)] if n}
+                                    if hit:  # 转成嵌入式会占一个字符，后面的位置都变了
+                                        fig["inlined"] = fig.get("inlined", 0) + sum(hit.values())
+                                        _refresh(doc, paras, tables, hit)
+                                        res["paras_changed"] = True
                                 rng = doc.Range(ps[0]["start"], ps[-1]["end"])
                                 _scroll(doc, rng)
                                 with frozen(app):
@@ -832,6 +909,21 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                         lead = lead_format(preset, fmt, p["text"])
                                         if lead:
                                             format_range(doc.Range(p["start"], p["start"] + lead[0]), lead[1], log)
+                                        if role in ("figure_caption", "table_caption"):
+                                            F.short_caption(doc, p, fmt)
+                                        if p.get("float_images"):
+                                            fig["left"] = fig.get("left", 0) + F.center_floats(doc, p)[1]
+                                        if p.get("has_image"):
+                                            if role == "figure_caption":  # 图和图题在同一段（用换行隔开）
+                                                doc.Range(p["start"], p["end"]).ParagraphFormat.Alignment = 1
+                                                F.unclip(doc, p)
+                                            if role in ("figure", "figure_caption"):
+                                                figure = S.role_format(preset, "figure")
+                                                if figure:
+                                                    box = box or F.body_box(doc, preset)
+                                                    fig.setdefault("resized", []).extend(F.resize(doc, p, figure, box))
+                                            else:
+                                                F.unclip(doc, p)
                                 counts[role] = counts.get(role, 0) + len(ps)
                                 res["paragraphs"] += len(ps)
                                 anchor = anchor or ps[0]
@@ -846,6 +938,8 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                                 desc.append("格式同前：" + "、".join(same))
                             if done:
                                 desc.append(_table_note(ts, res, preset))
+                            if _figure_note(res.get("figures", {})):
+                                desc.append(_figure_note(res["figures"]))
                             if "t" in anchor:
                                 at = doc.Tables(anchor["t"]).Range.Cells(1).Range
                                 at.MoveEnd(1, -1)
@@ -867,10 +961,10 @@ def run_steps(app, doc, paras, preset, steps_to_run=None, delay=0.0, track=True,
                 time.sleep(delay)
         finished = True
         try:
-            app.StatusBar = "AI排版完成"
+            app.StatusBar = "Automatic Word：排版完成"
         except Exception:
             pass
-    return {"steps": results, "warnings": log.warnings}
+    return {"steps": results, "warnings": log.warnings, "author": author if named else "Word 当前用户（还开着别的文档，没换署名）"}
 
 
 def describe(fmt: dict) -> str:
@@ -906,7 +1000,7 @@ def annotate(app, doc, paras, author=None, skip_roles=("body", "blank", "table_t
     """把识别结果用批注标在文档里，供人核对（不改格式）。"""
     log = Log(app)
     n = 0
-    with as_author(app, author), tracking(doc, False):
+    with as_author(app, author, doc), tracking(doc, False):
         for p in paras:
             if p["role"] in skip_roles:
                 continue

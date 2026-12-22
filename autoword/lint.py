@@ -43,7 +43,7 @@ def lint(doc, paras, scheme):
     caps, shown = {"figure": {}, "table": {}}, {}
     for p, t in items:
         if p["role"] in CAPS:
-            m = CAP_NUM.match(t)
+            m = CAP_NUM.match(t.lstrip("/ \x0b"))
             if not m:
                 continue
             if m.group(1):  # Extended Data / Supplementary 单独编号，不参与

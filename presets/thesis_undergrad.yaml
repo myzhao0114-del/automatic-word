@@ -166,7 +166,7 @@ steps:   # 要排哪些角色；默认按文档从上到下执行（见 autoword
   - {name: 条标题（1.1.1）及以下, roles: [heading3, heading4]}
   - {name: 正文, roles: [body, body_lead, list_item, abstract_body, keywords]}
   - {name: 表格（三线表）, table: true}
-  - {name: 图题与表题, roles: [figure_caption, table_caption, note]}
+  - {name: 图片、图题与表题, roles: [figure, figure_caption, table_caption, note]}
   - {name: 参考文献条目, roles: [reference_item]}
   - {name: 页面设置, page: true}
   - {name: 页码, page_number: true}

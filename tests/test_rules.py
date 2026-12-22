@@ -44,11 +44,17 @@ assert got == want, [(p["text"][:30], g, w) for p, g, w in zip(ps, got, want) if
 cap = {"lead_at": "caption"}
 assert "Figure 1. A map"[:lead_end("Figure 1. A map", cap)] == "Figure 1."
 assert "Table 2 Data"[:lead_end("Table 2 Data", cap)].strip() == "Table 2"
+assert "/ Figure 3. Same"[:lead_end("/ Figure 3. Same", cap)] == "/ Figure 3."
+one = P("Title of the paper", "Abstract", long, "1 Introduction", long, ("/ Figure 3. Same paragraph", {"has_image": True}))
+classify(one, "sci")
+assert one[-1]["role"] == "figure_caption", one[-1]
 assert lead_end("We studied: a", {"lead_at": "abstract"}) is None
 assert _expand("1,3–5") == [1, 3, 4, 5]
 for x in S.list_presets():
     d = S.load_preset(x["id"])
     assert d["roles"]["body"] and S.default_steps(d), x
+    fs = [st for st in S.default_steps(d) if "figure" in st.get("roles", [])]
+    assert len(fs) == 1 and S.role_format(d, "figure")["keep_with_next"] is (x["id"] != "apa7"), x
 a = S.load_preset("apa7")
 assert a["page"]["line_numbers"] is False and a["roles"]["heading3"]["italic"] and a["table"]["style"] == "three_line"
 

@@ -139,6 +139,9 @@ def _extract(doc, max_text, light):
                     item["display_math"] = (end - start - 1 - span) <= 10
         paras.append(item)
         p = g(p, "P", "Next")
+    if not light:
+        from .figures import mark_floats
+        mark_floats(doc, paras)
     return paras
 
 

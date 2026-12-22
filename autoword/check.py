@@ -62,7 +62,7 @@ def check(doc, paras, preset, limit=200, tables=None):
             b = {0: False, -1: True, 1: True}.get(f.Bold)
             if b is not bool(fmt["bold"]):
                 bad.append(f"加粗 {'混合' if b is None else b}≠{bool(fmt['bold'])}")
-        if fmt.get("align") and ALIGN.get(pf.Alignment) != fmt["align"]:
+        if fmt.get("align") and ALIGN.get(pf.Alignment) not in (fmt["align"], fmt.get("short_align"), "center" if p.get("has_image") and p["role"] == "figure_caption" else None):
             bad.append(f"对齐 {ALIGN.get(pf.Alignment, '混合')}≠{fmt['align']}")
         if fmt.get("first_line_chars") is not None:
             try:
@@ -83,7 +83,7 @@ def check(doc, paras, preset, limit=200, tables=None):
         if ls:
             rule, v = ls
             cur_rule, cur = pf.LineSpacingRule, pf.LineSpacing
-            if rule == "exact" and not (cur_rule == 4 and _close(cur, v)):
+            if rule == "exact" and not (cur_rule in ((3, 4) if p.get("has_image") else (4,)) and _close(cur, v)):
                 bad.append(f"行距 规则{cur_rule}/{cur:g}磅≠固定{v:g}磅")
             elif rule == "multiple":
                 want_pt = 12.0 * v
@@ -109,10 +109,11 @@ def check(doc, paras, preset, limit=200, tables=None):
             except Exception:
                 pass
     table_issues = check_tables(doc, tables or [], preset)
+    from .figures import check_figures
     return {"checked": checked, "ok": checked - len(issues), "issues": issues[:limit],
             "issue_count": len(issues), "page_issues": page_issues,
             "tables_checked": sum(1 for t in tables or [] if t.get("role") == "data"),
-            "table_issues": table_issues}
+            "table_issues": table_issues, **check_figures(doc, paras, preset)}
 
 
 def _cells_ok(rng, size):

@@ -159,6 +159,7 @@ steps:   # 要排哪些角色；默认按文档从上到下执行（见 autoword
   - {name: 三、四级标题（1. （1））, roles: [heading3, heading4]}
   - {name: 正文与连排段, roles: [body, body_lead, list_item, recipient, attachment_note]}
   - {name: 表格, table: true}
-  - {name: 落款与版记, roles: [signature, date, cc, figure_caption, table_caption]}
+  - {name: 图片、图题与表题, roles: [figure, figure_caption, table_caption]}
+  - {name: 落款与版记, roles: [signature, date, cc]}
   - {name: 页面设置（版心与行列）, page: true}
   - {name: 页码, page_number: true}

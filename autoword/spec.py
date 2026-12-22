@@ -38,7 +38,7 @@ ROLES = {
     "list_item": "列表项 / 依据清单（按正文排）",
     "figure_caption": "图题（图1 ××）",
     "table_caption": "表题（表1 ××）",
-    "figure": "只含图片的段落",
+    "figure": "图片（只含图片的段落）",
     "equation": "公式",
     "note": "注释、资料来源",
     "references_heading": "“参考文献”字样",
@@ -82,7 +82,10 @@ FALLBACK = {
     "correspondence": "affiliation",
     "backmatter_heading": "references_heading",
 }
-NO_TOUCH = {"cover", "blank", "skip", "figure", "equation", "table_text"}
+NO_TOUCH = {"cover", "blank", "skip", "equation", "table_text"}
+# 图片段的默认格式；预设里 figure 只写不同的项，写 figure: false 就不动图片
+FIGURE = {"align": "center", "first_line_chars": 0, "left_chars": 0, "right_chars": 0, "line_spacing": 1.0,
+          "space_before": 6, "space_after": 6, "keep_with_next": True, "snap_to_grid": False}
 
 # 中文字号 -> 磅
 ZIHAO = {
@@ -202,7 +205,15 @@ def load_preset(name_or_path: str) -> dict:
             r = base
         return r
 
-    d["roles"] = {k: resolve(k) for k in roles}
+    no_figure = roles.get("figure") is False
+    d["roles"] = {k: resolve(k) for k in roles if not (k == "figure" and no_figure)}
+    if not no_figure:
+        d["roles"]["figure"] = {**FIGURE, **d["roles"].get("figure", {})}
+        steps = d.get("steps") or []
+        if steps and not any("figure" in st.get("roles", []) for st in steps):  # 旧预设没写图片：跟图题一起排
+            st = next((st for r in ("figure_caption", "body") for st in steps if r in st.get("roles", [])), None)
+            if st:
+                st["roles"] = ["figure", *st["roles"]]
     tb = d.get("table")
     if tb:
         for part in ("cell", "header"):
@@ -245,7 +256,7 @@ def default_steps(preset: dict):
                                      "abstract_heading", "toc_heading", "references_heading",
                                      "acknowledgement_heading", "appendix_heading", "backmatter_heading"]},
         {"name": "表格", "table": True},
-        {"name": "图表题注", "roles": ["figure_caption", "table_caption"]},
+        {"name": "图片与图表题注", "roles": ["figure", "figure_caption", "table_caption"]},
         {"name": "参考文献", "roles": ["reference_item"]},
         {"name": "题目与落款", "roles": ["org_mark", "title", "subtitle", "doc_number", "recipient",
                                       "attachment_note", "signature", "date", "cc"]},

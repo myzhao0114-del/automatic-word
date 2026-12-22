@@ -79,7 +79,7 @@ def classify(paras, scheme: str | None = None):
     nonblank_seen = 0
     prev = None
     for p in paras:
-        t = p["text"].strip()
+        t = p["text"].strip().lstrip("/ ") if p.get("has_image") else p["text"].strip()  # 嵌入图片显示成“/”
         role, conf, why = "body", "low", "默认正文"
         if p.get("deleted"):
             role, conf, why = "skip", "high", "整段已被修订删除（未接受）"
