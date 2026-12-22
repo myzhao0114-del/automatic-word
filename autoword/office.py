@@ -12,6 +12,8 @@ import pythoncom
 import win32com.client
 from win32com.client import dynamic
 
+from . import state
+
 # 各软件的 ProgID，按优先顺序
 PROGIDS = {
     "word": ["Word.Application"],
@@ -196,6 +198,49 @@ def get_app(kind: str = "auto", start: bool = True):
     raise OfficeError("本机没有安装 Word 或 WPS（找不到 COM 注册）")
 
 
+def _window(doc):
+    try:
+        return int(doc.ActiveWindow.Hwnd)
+    except Exception:
+        return None
+
+
+def _bring_up(hwnd, like=None):
+    """刚打开的窗口放到最前面（不抢键盘焦点）；like 是上一个文档的窗口，照它的位置和大小摆。"""
+    if not hwnd:
+        return
+    try:
+        import ctypes
+
+        import win32con
+        import win32gui
+        u32 = ctypes.windll.user32
+        u32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        old = u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        try:
+            keep = win32con.SWP_NOACTIVATE | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+            if like and like != hwnd and win32gui.IsWindow(like):
+                place = win32gui.GetWindowPlacement(like)   # 上一个被最小化了，就用它还原后的位置
+                small = win32gui.IsIconic(like)
+                if place[1] == win32con.SW_SHOWMAXIMIZED or small and place[0] & win32con.WPF_RESTORETOMAXIMIZED:
+                    win32gui.ShowWindow(hwnd, win32con.SW_SHOWMAXIMIZED)
+                else:
+                    if win32gui.GetWindowPlacement(hwnd)[1] != win32con.SW_SHOWNORMAL:
+                        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+                    x, y, r, b = place[4] if small else win32gui.GetWindowRect(like)
+                    for _ in range(2):  # 跨到缩放比例不同的屏幕时，第一次尺寸会被改掉
+                        win32gui.SetWindowPos(hwnd, 0, x, y, r - x, b - y, win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
+            if win32gui.IsIconic(hwnd):
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+            for z in (win32con.HWND_TOPMOST, win32con.HWND_NOTOPMOST):
+                win32gui.SetWindowPos(hwnd, z, 0, 0, 0, 0, keep)
+        finally:
+            u32.SetThreadDpiAwarenessContext(old)
+    except Exception:
+        pass
+
+
 def open_document(path: str, kind: str = "auto", same_window: bool = False):
     """打开文件。已经开着就直接用；用户正开着别的文档时，在独立的 Word 进程里打开，
     这样排版万一让 Word 出错，不会连累用户没保存的稿子（same_window=True 则用现有进程）。"""
@@ -207,9 +252,16 @@ def open_document(path: str, kind: str = "auto", same_window: bool = False):
         if os.path.normcase(d.FullName) == os.path.normcase(path):
             d.Activate()
             return app, k, d
-    app, k = _start_new(kind) if docs and not same_window else get_app(kind)
+    mine = state.own_docs()
+    ours = sorted((x for x in docs if os.path.normcase(x[2].FullName) in mine), key=lambda x: mine[os.path.normcase(x[2].FullName)])
+    if ours and not same_window:   # 连着排几个文件：接着用上一个的 Word 进程，窗口也放在同一位置
+        app, k = ours[-1][:2]
+    else:
+        app, k = _start_new(kind) if docs and not same_window else get_app(kind)
+    prev = _window(ours[-1][2]) if ours else None
     doc = retry(app.Documents.Open, path)
     app.Visible = True
+    _bring_up(_window(doc), prev)
     try:
         doc.Activate()
     except Exception:

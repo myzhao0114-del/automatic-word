@@ -215,6 +215,6 @@ def classify_tables(tables, paras):
         else:
             t["role"], t["why"] = "data", "数据表" + ("（有表题）" if t["caption_i"] else "（没找到表题）")
         # 合并单元格的表，表头常是两行：首行有横向合并、第二行有空白格时猜 2 行
-        if t.get("merged") and t.get("rows") and t["rows"] >= 3:
+        if t.get("merged") and t.get("rows") and t["rows"] >= 3 and t["header_rows"] == 1:
             t["header_rows_guess"] = "可能是多行表头，请核对 header_rows"
     return tables

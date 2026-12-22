@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from . import figures as F
 from .cursors import Cursors
 from . import spec as S
+from . import state
 from .extract import extract, fingerprint
 from .order import build_steps, items, new_roles
 from .office import UndoGroup, frozen, wait_ready, retry, is_busy, set_markup, open_documents
@@ -112,9 +113,10 @@ def restore_author(app):
 
 
 def only_document(doc):
-    """除了正在排的文档，没有别的文档开着。"""
+    """除了正在排的、和本工具最近打开排过的文档，没有别的文档开着。"""
     try:
-        return all(d.FullName == doc.FullName for _, _, d in open_documents())
+        mine = {os.path.normcase(doc.FullName), *state.own_docs()}
+        return all(os.path.normcase(d.FullName) in mine for _, _, d in open_documents())
     except Exception:
         return False
 
@@ -569,6 +571,22 @@ def header_cells(tbl, header_rows):
     return hdr_end, below
 
 
+def keep_table_together(doc, tbl, log, caption_below=False):
+    """小表不拆到两页：除最后一行外都“与下段同页”（表题在下方时，最后一行也要跟着表题）。"""
+    try:
+        rng = tbl.Range
+        rng.ParagraphFormat.KeepWithNext = True
+        if not caption_below:
+            cells = rng.Cells
+            k = cells.Count
+            last = cells(k).RowIndex
+            while k > 1 and cells(k - 1).RowIndex == last:
+                k -= 1
+            doc.Range(cells(k).Range.Start, rng.End).ParagraphFormat.KeepWithNext = False
+    except Exception as e:
+        log.warnings.append(f"表格跨页控制未设：{e}")
+
+
 def format_table(doc, tbl, info, ts: dict, log: Log, preset, mode, styles):
     """排一张表：表内文字、表头、边框（三线表/网格）、表格居中与宽度、垂直居中、表头跨页重复。"""
     rng = tbl.Range
@@ -624,6 +642,8 @@ def format_table(doc, tbl, info, ts: dict, log: Log, preset, mode, styles):
             tbl.AutoFitBehavior(1)
         except Exception as e:
             log.warnings.append(f"表{info['t']} 宽度未调：{e}")
+    if ts.get("keep_together", True) and int(info.get("rows") or 99) <= 15:
+        keep_table_together(doc, tbl, log, caption_below=ts.get("caption_position", "above") == "below")
     if ts.get("vertical_align"):
         log.set(rng.Cells, "VerticalAlignment", {"top": 0, "center": 1, "bottom": 3}[ts["vertical_align"]], "单元格垂直对齐 ")
 

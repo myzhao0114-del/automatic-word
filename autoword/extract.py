@@ -152,6 +152,24 @@ def _safe(fn):
         return None
 
 
+def merged_header(cells):
+    """有合并格的表：cells=[(行, 列, 文字)]。首列的格子往下合并了几行，表头就是几行；拿不准返回 1。"""
+    n = 1
+    while n < 3 and any(r == n + 1 for r, _, _ in cells) and not any(r == n + 1 and c == 1 for r, c, _ in cells):
+        n += 1
+    return n
+
+
+def _top_cells(tbl, rows=4):
+    out, cells = [], tbl.Range.Cells
+    for k in range(1, cells.Count + 1):
+        c = cells(k)
+        if c.RowIndex > rows:
+            break
+        out.append((c.RowIndex, c.ColumnIndex, c.Range.Text.replace("\r", "").replace("\x07", "").strip()))
+    return out
+
+
 def extract_tables(doc, paras=None):
     """每张（顶层）表格：t、位置、行列数、首格文字、是否有边框、前后紧邻段号。t 从 1 开始。"""
     out = []
@@ -191,7 +209,15 @@ def extract_tables(doc, paras=None):
             ncells = r.Cells.Count
         except Exception:
             ncells = None
-        out.append({"t": t, "start": r.Start, "end": r.End, "rows": rows, "cols": cols,
+        head = {}
+        if uniform is False and rows and rows >= 3:
+            try:
+                top = _top_cells(tbl)
+                head = {"header_rows": merged_header(top),
+                        "head": " ⏎ ".join(" / ".join(x[:12] for a, _, x in top if a == i) for i in (1, 2, 3))}
+            except Exception:
+                pass
+        out.append({**head, "t": t, "start": r.Start, "end": r.End, "rows": rows, "cols": cols,
                     "cells": ncells, "merged": uniform is False, "borders": borders,
                     "first_text": first[:30], "fp": fingerprint(first + f"|{rows}|{cols}"),
                     "before_i": before, "after_i": after})

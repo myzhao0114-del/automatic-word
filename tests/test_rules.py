@@ -84,4 +84,41 @@ c._go("标题", 1, [96, 104, 310, 30])
 assert "x" in sent[0] and "x" not in sent[1], sent
 c._go("标题", 1, [100, 400, 300, 30])
 assert "x" in sent[2] and 260 <= sent[2]["ms"] <= 900
+
+# 连着排几个文件：自己刚打开的不挡署名，用户的文档照样挡；过期的不算
+import os, tempfile, time
+from types import SimpleNamespace as N
+from autoword import apply as AP, state as ST
+from scripts.connect import allow_long_calls
+with tempfile.TemporaryDirectory() as tmp:
+    old_env, old_file, old_docs = os.environ.get("LOCALAPPDATA"), ST.SETTINGS, AP.open_documents
+    os.environ["LOCALAPPDATA"], ST.SETTINGS = tmp, os.path.join(tmp, "s.json")
+    try:
+        assert ST.settings()["cursors"] is False and ST.settings(cursors=True)["cursors"] and ST.settings()["cursors"]
+        assert ST.settings(cursors=False)["cursors"] is False
+        ST.remember("D:\\a\\One.docx")
+        one, two, mine = N(FullName="D:\\A\\one.docx"), N(FullName="D:\\a\\two.docx"), N(FullName="D:\\我的稿子.docx")
+        AP.open_documents = lambda: [(0, 0, one), (0, 0, two)]
+        assert AP.only_document(two)
+        AP.open_documents = lambda: [(0, 0, one), (0, 0, two), (0, 0, mine)]
+        assert not AP.only_document(two)
+        t, ST.time = ST.time, N(time=lambda: time.time() + ST.RECENT + 1)
+        assert not ST.own_docs()
+        ST.time = t
+        # Codex 配置：只加自己那一段，重复运行不重复加
+        f = os.path.join(tmp, "c.toml")
+        open(f, "w", encoding="utf-8").write('a = 1\n[mcp_servers.x]\ncommand = "x"\n\n[mcp_servers.automatic-word]\ncommand = "p"\n\n[z]\nb = 2\n')
+        allow_long_calls(f), allow_long_calls(f)
+        import tomllib
+        c = tomllib.load(open(f, "rb"))
+        assert c == {"a": 1, "z": {"b": 2}, "mcp_servers": {"x": {"command": "x"}, "automatic-word": {"command": "p", "tool_timeout_sec": 900}}}, c
+    finally:
+        os.environ["LOCALAPPDATA"], ST.SETTINGS, AP.open_documents = old_env, old_file, old_docs
+g = S.load_preset("gbt9704_gongwen")
+assert all(S.role_format(g, h)["keep_with_next"] for h in ("heading1", "heading2", "heading3", "heading4"))
+# 两行表头：首列往下合并了一行
+from autoword.extract import merged_header as mh
+assert mh([(1, 1, "a"), (1, 2, "b"), (1, 3, "c"), (2, 2, "d"), (2, 3, "e"), (3, 1, "f")]) == 2
+assert mh([(1, 1, "a"), (2, 1, "b"), (2, 2, "c"), (3, 1, "d")]) == 1          # 首行整行合并，猜不出，按 1 行
+assert mh([(1, 1, "a"), (2, 2, "b"), (3, 2, "c"), (4, 1, "d")]) == 3
 print("ok")

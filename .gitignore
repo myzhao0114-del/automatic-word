@@ -7,3 +7,4 @@ tests/work/
 *.bak-*
 *.tmp
 .env
+settings.local.json

@@ -105,18 +105,22 @@ roles:
     first_line_chars: 0
   heading1:
     inherit: body
+    keep_with_next: true       # 标题不单独留在页底
     font_cn: 黑体
     outline_level: 1
   heading2:
     inherit: body
+    keep_with_next: true       # 标题不单独留在页底
     font_cn: [楷体_GB2312, 楷体]
     outline_level: 2
   heading3:
     inherit: body
+    keep_with_next: true       # 标题不单独留在页底
     bold: true
     outline_level: 3
   heading4:
     inherit: body
+    keep_with_next: true       # 标题不单独留在页底
     outline_level: 4
   chapter:
     inherit: body

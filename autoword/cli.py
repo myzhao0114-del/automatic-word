@@ -49,13 +49,16 @@ def main(argv=None):
     p = sub.add_parser("clear-annotations", help="删掉本工具加的批注")
     p.add_argument("--paras")
 
+    p = sub.add_parser("settings", help="看或改本机偏好")
+    p.add_argument("--cursors", choices=["on", "off"], help="排版时默认显不显示多鼠标效果")
+
     for name in ("plan", "apply", "check"):
         p = sub.add_parser(name)
         p.add_argument("--paras", required=True)
         p.add_argument("--preset", required=True, help="预设名（presets 列出）或 YAML 路径")
         if name in ("plan", "apply"):
             if name == "apply":
-                p.add_argument("--cursors", action="store_true", help="显示多个彩色鼠标的效果（录视频用，会慢一些）")
+                p.add_argument("--cursors", action=argparse.BooleanOptionalAction, default=None, help="多个彩色鼠标的效果；不写就按 settings 的设置")
             p.add_argument("--order", choices=["document", "kind"], help="document=从题目往下一节一节排（默认）；kind=按类别排")
         if name == "apply":
             p.add_argument("--steps", default="all", help="all 或 1,2,3")
@@ -109,8 +112,10 @@ def main(argv=None):
             r = api.clear_annotations(a.paras, app=a.app)
         elif a.cmd == "plan":
             r = api.plan(a.paras, a.preset, a.order)
+        elif a.cmd == "settings":
+            r = api.settings({"on": True, "off": False}.get(a.cursors))
         elif a.cmd == "apply":
-            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode, a.order, getattr(a, "cursors", False))
+            r = api.apply(a.paras, a.preset, a.steps, a.delay, not a.no_track, not a.no_comments, a.app, a.mode, a.order, a.cursors)
         elif a.cmd == "check":
             r = api.check(a.paras, a.preset, a.app)
         elif a.cmd == "lint":

@@ -27,6 +27,8 @@ mcp = _Server(
         "在用户打开的 Word/WPS 里做语义识别和修订模式排版。流程：word_open → word_extract → "
         "你逐段核对 review_rows 里的段落角色和表格（word_set_roles / word_set_tables 改正） → word_plan → "
         "word_apply（可逐步 steps='1'、'2'…让用户看着改）→ word_check → word_lint（题注、引用、标点体检）。不要替用户保存，除非用户要求。"
+        "用户一次给了几个文件并让你开始时：不要再问，按给的顺序一个一个来，每个文件从 word_open 做到 word_lint 都完成，再打开下一个；"
+        "预设用 word_extract 返回的 suggested_preset（明显不对才换），word_apply 用 steps='all'；全部文件都留着不关、不保存，最后一起汇报。"
     ),
 )
 
@@ -113,12 +115,18 @@ def word_plan(paras: str, preset: str, order: str = "document") -> str:
     return _run(api.plan, paras, preset, order or None)
 
 
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+def word_settings(cursors: bool | None = None) -> str:
+    """看或改用户的偏好。cursors=true/false：以后排版默认显示/不显示多鼠标效果。只在用户要求时改。"""
+    return _run(api.settings, cursors)
+
+
 @mcp.tool(annotations=EDIT)
 def word_apply(paras: str, preset: str, steps: str = "all", delay: float = 0.8,
-               track: bool = True, comments: bool = True, mode: str = "style", order: str = "document", cursors: bool = False) -> str:
+               track: bool = True, comments: bool = True, mode: str = "style", order: str = "document", cursors: bool | None = None) -> str:
     """在修订模式下分步排版。steps='all' 或 '1'、'2,3'；每步是一个撤销单元并附说明批注。
     默认从题目开始往下排；order 要和 word_plan 用的一致。mode=style（默认，按角色建样式）或 direct。
-    cursors=true：显示多个彩色鼠标的效果，只在用户要求（如录视频）时开，会慢一些。"""
+    cursors：多个彩色鼠标的效果。不传就按用户的设置（word_settings）；用户这次说要或不要，才传 true/false。"""
     return _run(api.apply, paras, preset, steps, delay, track, comments, "auto", mode, order or None, cursors)
 
 

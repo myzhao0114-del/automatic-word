@@ -133,6 +133,19 @@ def stub_skill(base, remove):
     return f"技能 → {d}"
 
 
+def allow_long_calls(path):
+    """Codex 默认一次工具调用最多等 60 秒，排一篇长文档不够，放宽到 15 分钟。"""
+    with open(path, encoding="utf-8") as f:
+        s = f.read()
+    head = f"[mcp_servers.{NAME}]\n"
+    i = s.find(head)
+    if i < 0 or "tool_timeout_sec" in s[i + len(head):].split("\n[", 1)[0]:
+        return
+    i += len(head)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(s[:i] + "tool_timeout_sec = 900\n" + s[i:])
+
+
 def set_mcp(t, remove):
     if t["mcp"] == "codex":
         exe = codex_exe()
@@ -144,6 +157,7 @@ def set_mcp(t, remove):
         if remove:
             return "MCP 已撤掉"
         r = subprocess.run([exe, "mcp", "add", NAME, "--", PY, SERVER], capture_output=True)
+        allow_long_calls(h(".codex", "config.toml"))
         return "MCP 已写入 ~/.codex/config.toml" if codex_has() else "MCP 写入失败：" + r.stderr.decode("utf-8", "replace")
     p, key = t["mcp"]
     d = read_json(p)

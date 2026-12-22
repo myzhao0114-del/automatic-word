@@ -10,6 +10,7 @@ from collections import Counter
 
 from . import office
 from . import spec as S
+from . import state
 from .order import build_steps, new_roles
 from .apply import AUTHOR, annotate as _annotate, clear_comments, run_steps, verify_unchanged, verify_tables, describe
 from .check import check as _check
@@ -66,7 +67,7 @@ def spec_template():
             "figure（图片段）默认居中、去缩进、单倍行距、与下段同页、超出版心等比缩小，只写要改的项，可写 width_mm 统一图宽；写 figure: false 就不动图片。"
             "page：paper、margin_*_mm、gutter_mm、header_mm、footer_mm、grid{lines_per_page,chars_per_line}、line_numbers{restart:continuous/page/section, every:1}（或 false）。"
             "page_number：format（如 '— {PAGE} —'）、font_cn、size、position（center/right/left/outside）、location（footer/header）。"
-            "table：style（three_line 三线表 / grid 全框线 / keep 不动）、top_pt、bottom_pt、header_line_pt、grid_pt、"
+            "table：keep_together（默认 true：15 行以内的表不拆到两页）、style（three_line 三线表 / grid 全框线 / keep 不动）、top_pt、bottom_pt、header_line_pt、grid_pt、"
             "align（表格在版心的对齐）、width（window 撑满 / content 按内容 / keep）、vertical_align、repeat_header、"
             "caption_position（above/below）、move_caption（表题放错一侧时自动挪，默认 true）、cell（表内文字格式，键同角色）、header（表头行额外格式）。"
             "steps：[{name, roles:[...]} 或 {name, page:true} 或 {name, page_number:true} 或 {name, table:true} 或 {name, western_punct:true}]，不写则用默认清单。steps 决定排哪些角色；执行时默认按文档从上到下一节一节排，预设里写 order: kind 才照这里的类别顺序排。"
@@ -78,6 +79,7 @@ def spec_template():
 
 def open_doc(path, app="auto", same_window=False):
     a, kind, d = office.open_document(path, app, same_window)
+    state.remember(d.FullName)
     return {"app": kind, "doc": d.Name, "path": d.FullName, "paragraphs": d.Paragraphs.Count}
 
 
@@ -106,8 +108,9 @@ def summary(paras_file, show="review"):
     tabs = data.get("tables") or []
     trows = [f'表{t["t"]}\t{t["role"]}\t{t["rows"]}行×{t["cols"]}列{"，有合并格" if t.get("merged") else ""}\t'
              f'表头{t.get("header_rows", 1)}行\t表题：{("段" + str(t["caption_i"]) + ("（在表上方）" if t["caption_pos"] == "above" else "（在表下方）")) if t.get("caption_i") else "无"}'
-             f'\t首格：{t["first_text"]}\t{t.get("why", "")}' for t in tabs]
+             f'\t首格：{t["first_text"]}\t{t.get("why", "")}{("；前三行：" + t["head"]) if t.get("head") else ""}' for t in tabs]
     out = {"file": os.path.abspath(paras_file), "doc": data["doc"], "scheme": data["scheme"],
+           "suggested_preset": {"sci": "sci_manuscript", "thesis": "thesis_undergrad", "gongwen": "gbt9704_gongwen"}.get(data["scheme"]),
            "paragraphs": len(paras), "tables": len(tabs), "role_counts": dict(cnt),
            "review_rows": "段号\t角色\t把握\t文字\n" + "\n".join(rows)
                           + ("\n\n表号\t角色\t规模\t表头\t表题\t首格\t依据\n" + "\n".join(trows) if trows else ""),
@@ -199,14 +202,15 @@ def plan(paras_file, preset, order=None):
     return {"preset": pr.get("name"), "steps": steps, "not_formatted_roles": untouched}
 
 
-def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style", order=None, cursors=False):
+def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, app="auto", mode="style", order=None, cursors=None):
     """steps: None/'all' 全部；'2' 或 '2,3' 或 [2,3] 指定步骤。
-    cursors: 排版时显示多个彩色鼠标的效果（只是看的，不改文档；会慢一些）。
+    cursors: 排版时显示多个彩色鼠标的效果（只是看的，不改文档；会慢一些）。None=按 settings 里的设置。
     order: document=从题目往下一节一节排（默认）；kind=按预设写的类别排。步骤序号以同一 order 的 plan 为准。
     mode: style=每个角色建样式再套用（快、修订干净、目录导航可用）；direct=逐项直接设格式。"""
     data = _load(paras_file)
     pr = S.load_preset(preset)
     a, kind, d = _doc_for(data, app=app)
+    state.remember(d.FullName)
     bad = verify_unchanged(d, data["paras"])
     if bad:
         return {"error": f"文档内容和识别时不一致（段 {bad[:10]}），请重新 extract 再识别"}
@@ -225,7 +229,8 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
             _save(data, paras_file)
 
     res = run_steps(a, d, data["paras"], pr, sel, float(delay or 0), track, comments, mode=mode, tables=tables,
-                    on_step=on_step, order=order, author=AUTHOR, cursors=cursors)
+                    on_step=on_step, order=order, author=AUTHOR,
+                    cursors=state.settings()["cursors"] if cursors is None else cursors)
     if any(st.get("paras_changed") for st in res["steps"]):  # 挪了表题，段号变了，写回识别文件
         res["paras_file_updated"] = "挪了表题或转换了浮动图片，段号有变动，已更新识别文件"
     res["preset"] = pr.get("name")
@@ -234,6 +239,11 @@ def apply(paras_file, preset, steps=None, delay=0.0, track=True, comments=True, 
         res["view"] = "格式修订和批注先收起了，做完最后一步会一起显示；中途停下就调用 check，它会显示出来。"
     res["tip"] = "在 Word/WPS 的“审阅”里可逐条接受/拒绝修订；每一步也可 Ctrl+Z 整步撤销。文档未保存，确认后自己保存或调用 save。"
     return res
+
+
+def settings(cursors=None):
+    """看或改本机偏好。cursors=True/False：以后排版默认显示/不显示多鼠标效果。"""
+    return {"settings": state.settings(cursors=cursors), "file": state.SETTINGS}
 
 
 def check(paras_file, preset, app="auto"):
