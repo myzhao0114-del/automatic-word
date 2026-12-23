@@ -296,13 +296,18 @@ def lead_format(preset, fmt, text):
     return (le, lf) if le and lf else None
 
 
+def same_text(p, q):
+    """识别时的段 p 和现在的段 q 是不是同一段。修订删除的段不比文字：Word 2016 读出来是空的。"""
+    return q is not None and (bool(p.get("deleted")) or q["fp"] == p["fp"])
+
+
 def verify_unchanged(doc, paras):
     """apply 前确认文档内容和识别时一致（段号、文字指纹对得上）。"""
     now = {p["i"]: p for p in extract(doc, light=True)}
     bad = []
     for p in paras:
         q = now.get(p["i"])
-        if q is None or q["fp"] != p["fp"]:
+        if not same_text(p, q):
             bad.append(p["i"])
         else:  # 批注等会让位置偏移，文字没变就用新位置
             p["start"], p["end"] = q["start"], q["end"]
@@ -516,7 +521,8 @@ def ensure_style(doc, preset, role, fmt, log: Log, cache: dict):
         try:
             st.BaseStyle = -1  # 基于“正文”
             st.QuickStyle = True
-            # Styles.Add 会带上光标所在处的字符格式（如标题的加粗），先清干净
+            # Styles.Add 会带上光标所在处的格式（如标题的加粗、缩进、段前分页），先清干净
+            st.ParagraphFormat = doc.Styles(-1).ParagraphFormat
             st.Font.Bold = False
             st.Font.Italic = False
             st.Font.Color = WD_COLOR_AUTO
@@ -595,13 +601,8 @@ def format_table(doc, tbl, info, ts: dict, log: Log, preset, mode, styles):
         if mode == "style":
             sn = ensure_style(doc, preset, "table_text", cell_fmt, log, styles)
             log.set(rng, "Style", sn, "表格样式 ")
-            try:
-                rng.ParagraphFormat.Reset()
-            except Exception:
-                pass
-            format_range(rng, {k: cell_fmt[k] for k in FONT_KEYS if k in cell_fmt}, log)
-        else:
-            format_range(rng, cell_fmt, log)
+        # 不能对整张表 ParagraphFormat.Reset()：开着修订的 Word 2016 会把表格拆成一格一格。逐项设，已经对的不会重复写
+        format_range(rng, cell_fmt, log)
     hr = int(info.get("header_rows") or 0)
     hdr_end, below = (None, [])
     if hr > 0:
@@ -649,14 +650,14 @@ def format_table(doc, tbl, info, ts: dict, log: Log, preset, mode, styles):
 
 
 def apply_role(doc, rng, role, fmt, preset, log: Log, mode, styles, app=None):
-    """给一段区域套某个角色的格式。style 模式：套角色样式 + 清段落级直接格式，再把字体直接补上（不动斜体、上下标等字符格式）。"""
+    """给一段区域套某个角色的格式。style 模式：清段落级直接格式 + 套角色样式，再把字体直接补上（不动斜体、上下标等字符格式）。"""
     if mode == "style" and not fmt.get("style"):
         sn = ensure_style(doc, preset, role, fmt, log, styles)
-        log.set(rng, "Style", sn, "样式 ")
-        try:
+        try:  # 必须先清再套：开着修订的 Word 2016 里，Reset 会把段落样式也清回“正文”
             rng.ParagraphFormat.Reset()
         except Exception as e:
             log.warnings.append(f"清段落格式失败：{e}")
+        log.set(rng, "Style", sn, "样式 ")
         format_range(rng, {k: fmt[k] for k in FONT_KEYS if k in fmt}, log, app)
     else:
         format_range(rng, fmt, log, app)
@@ -683,10 +684,14 @@ def move_caption(doc, tbl, t, want):
         doc.Range(pos, pos).InsertBefore("\r")
         dst = doc.Range(pos, pos)
         k_new = t["after_i"]
+    # 新段的范围按全文长度的变化来算：Word 2016 赋值后 dst 不会跟着变长，删旧段时 Range 也可能缩短
+    start, size = dst.Start, doc.Content.End
     dst.FormattedText = doc.Range(cap.Start, cap.End - 1).FormattedText
-    new = doc.Range(dst.Start, dst.End + 1)  # 含段落标记
+    end = start + (doc.Content.End - size) + 1  # 含段落标记
+    cap_start, size = cap.Start, doc.Content.End
     cap.Delete()
-    return new, k_new
+    gone = size - doc.Content.End if cap_start < start else 0  # 没开修订时旧段真的删掉了，后面的位置前移
+    return doc.Range(start - gone, end - gone), k_new
 
 
 def shift_after_insert(paras, tables, k_new):
@@ -771,7 +776,7 @@ def move_captions(doc, paras, tables, ts, preset, log: Log, mode, styles, app=No
         fresh = {q["i"]: q for q in extract(doc, light=True)}
         for p in paras:
             q = fresh.get(p["i"])
-            if q is None or q["fp"] != p["fp"]:
+            if not same_text(p, q):
                 log.warnings.append(f"挪表题后段 {p['i']} 对不上，请重新 extract")
                 break
             p["start"], p["end"] = q["start"], q["end"]

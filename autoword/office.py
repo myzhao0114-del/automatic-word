@@ -340,7 +340,7 @@ def set_markup(doc, balloons):
         want = [(v, "ShowRevisionsAndComments", True), (v, "RevisionsView", 0), (v, "ShowInsertionsAndDeletions", True),
                 (v, "ShowFormatChanges", balloons), (v, "ShowComments", balloons)]
         try:
-            want.insert(2, (v.RevisionsFilter, "Markup", 2))
+            want[2:2] = [(v.RevisionsFilter, "View", 0), (v.RevisionsFilter, "Markup", 2)]
         except Exception:
             pass
         todo = [x for x in want if getattr(x[0], x[1]) != x[2]]
@@ -395,6 +395,7 @@ def markup_view(doc, fast=True):
         put(v, "ShowRevisionsAndComments", True)
         put(v, "RevisionsView", 0)  # wdRevisionsViewFinal（显示修订后的样子 + 标记）
         try:
+            put(v.RevisionsFilter, "View", 0)    # 停在“原始状态”时，读到的是没排版前的格式
             put(v.RevisionsFilter, "Markup", 2)  # wdRevisionsMarkupAll
         except Exception:
             pass

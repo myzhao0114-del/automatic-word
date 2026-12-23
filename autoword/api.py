@@ -250,13 +250,13 @@ def check(paras_file, preset, app="auto"):
     data = _load(paras_file)
     pr = S.load_preset(preset)
     a, kind, d = _doc_for(data, app=app)
+    set_markup(d, balloons=True)  # 切到“所有标记”再读格式；分步排到一半就停的，也在这里把收起的修订和批注显示出来
     bad = verify_unchanged(d, data["paras"])  # 顺带把位置刷新成当前值
     tables = data.get("tables") or []
     bad += [f"表{t}" for t in verify_tables(d, tables)]
     if bad:
         return {"error": f"文档内容和识别时不一致（{bad[:10]}），请重新 extract"}
     res = _check(d, data["paras"], pr, tables=tables)
-    set_markup(d, balloons=True)  # 分步排到一半就停的，这里把收起的修订和批注显示出来
     return res
 
 

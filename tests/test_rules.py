@@ -121,4 +121,32 @@ from autoword.extract import merged_header as mh
 assert mh([(1, 1, "a"), (1, 2, "b"), (1, 3, "c"), (2, 2, "d"), (2, 3, "e"), (3, 1, "f")]) == 2
 assert mh([(1, 1, "a"), (2, 1, "b"), (2, 2, "c"), (3, 1, "d")]) == 1          # 首行整行合并，猜不出，按 1 行
 assert mh([(1, 1, "a"), (2, 2, "b"), (3, 2, "c"), (4, 1, "d")]) == 3
+# Word 2016：先清格式再套样式；不对整张表 Reset；修订删除的段不比文字
+assert AP.same_text({"fp": "a", "deleted": True}, {"fp": ""}) and AP.same_text({"fp": "a"}, {"fp": "a"})
+assert not AP.same_text({"fp": "a"}, {"fp": ""}) and not AP.same_text({"fp": "a", "deleted": True}, None)
+calls = []
+
+
+class Rec:
+    def __init__(self, path=""):
+        self.__dict__["path"] = path
+
+    def __getattr__(self, name):
+        return Rec(f"{self.path}.{name}")
+
+    def __setattr__(self, name, value):
+        calls.append(f"{self.path}.{name}")
+
+    def __call__(self, *a):
+        calls.append(f"{self.path}()")
+        return Rec(self.path)
+
+
+pr = S.load_preset("thesis_undergrad")
+ready = {AP.style_name(pr, r): 1 for r in ("body", "table_text")}
+AP.apply_role(None, Rec(), "body", S.role_format(pr, "body"), pr, AP.Log(), "style", ready)
+assert calls.index(".ParagraphFormat.Reset()") < calls.index(".Style"), calls
+calls.clear()
+AP.format_table(None, Rec(), {"t": 1, "header_rows": 0}, {"cell": pr["table"]["cell"]}, AP.Log(), pr, "style", ready)
+assert ".Range.Style" in calls and ".Range.ParagraphFormat.Alignment" in calls and not [c for c in calls if "Reset" in c], calls
 print("ok")
